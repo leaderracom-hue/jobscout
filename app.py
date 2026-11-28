@@ -3274,6 +3274,8 @@ def _page_projects(tab):
                           format=f"%d פריטים · עד ${c['unit']}/פריט" + (f" + ${c['start']} להפעלה" if c["start"] else ""))
             q = st.text_area(f"{lab} · {c['qlabel']} (שורה לכל אחת)", "\n".join(c["queries"]), key=f"pq-{tab}-{k}", height=100,
                              placeholder="ריק = ברירת המחדל:\n" + "\n".join(c["queries"]))
+            if k == "reddit" and any(" " in x.strip() or '"' in x for x in q.splitlines()):
+                st.warning("ב-Reddit כל שורה היא שם subreddit (למשל forhire), לא ביטוי חיפוש.")
             pick.append(k)
             # an emptied box (or a stale empty widget state) falls back to the defaults instead of a run with no queries
             opts[k] = {"max": n, "queries": [x.strip() for x in q.splitlines() if x.strip()][:10] or c["queries"]}
@@ -3289,6 +3291,7 @@ def _page_projects(tab):
     ok = cost_row(usd, min(sum(opts[k]["max"] for k in paid) * 0.3, PROJ_SCORE_CAP) * 0.0055) if paid else True  # ~30% survive the filter; one click scores at most the cap
     if paid and not (ok and st.checkbox(f"אשר הרצה בתשלום הפעם: עד ${usd:.2f} ב-Apify ({', '.join(paid)})", key=f"proj_paid_ok-{tab}-{usd:.2f}")):  # a new cost needs a new confirm
         pick = [k for k in pick if k not in PJ.PAID]  # no confirm = this run uses the free sources only
+        st.warning(f"המקורות בתשלום ({', '.join(paid)}) לא ירוצו בלי סימון האישור למעלה. האישור מתאפס כשמשנים כמות.")
     a, b = st.columns(2)
     if a.button("🔄 חפש עכשיו" + (f" (עד ${usd:.2f})" if any(k in PJ.PAID for k in pick) else " (חינם)"), type="primary", width="stretch",
                 disabled=not pick, key=f"prun-{tab}"):
