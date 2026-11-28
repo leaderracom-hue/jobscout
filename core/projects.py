@@ -40,6 +40,7 @@ def tab_of(p):
     """Which search tab a stored row belongs to."""
     return "buy" if p.get("engagement") == "Buy intent" else "proj"
 KEEP_DAYS = 30
+RETIRED = {"GTM Engineer Jobs", "Braintrust"}  # sources removed 28 Nov; their stored rows are dropped on load and on merge
 COLUMNS = ["fit", "title", "company", "source", "posted", "budget", "eligibility", "poster", "poster_profile", "url", "why"]
 
 
@@ -61,7 +62,24 @@ def merge(stored, items, now=None):
         keep = ("fit", "why", "kind", "status") + (("poster",) if not (it.get("poster") or {}).get("name") else ())
         out[it["id"]] = {**it, **{k: old[k] for k in keep if k in old}}
     cutoff = now - dt.timedelta(days=KEEP_DAYS)
-    return {k: v for k, v in out.items() if (_ts(v.get("posted")) or _ts(v.get("first_seen")) or now) >= cutoff}
+    return {k: v for k, v in out.items() if (_ts(v.get("posted")) or _ts(v.get("first_seen")) or now) >= cutoff and v.get("source") not in RETIRED}
+
+
+STATUSES = {"new": "חדש", "saved": "שמור", "contacted": "פניתי", "dismissed": "נדחה"}
+# shortcut: hand-set from the 11-28 pilots; re-tune when a source's hit rate is measured
+SOURCE_Q = {"n8n Community": 1.0, "Make Hire Help": 0.9, "Clay Community": 0.8, "JustJoin.it": 0.7, "Hacker News": 0.6,
+            "Automation Job Board": 0.6, "Reddit": 0.5, "LinkedIn Posts": 0.4, "Himalayas": 0.4}
+
+
+def rank(p, now=None):
+    """0-100 order key: fit leads, then freshness (halves every 7 days), budget, direct post, source quality; residency doubt costs 30."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    fit = p.get("fit") if p.get("fit") is not None else 40  # unscored sits mid-pack, not at the bottom
+    ts = _ts(p.get("posted")) or _ts(p.get("first_seen")) or now
+    fresh = 0.5 ** (max(0.0, (now - ts).total_seconds()) / 86400 / 7)
+    r = (0.55 * fit + 20 * fresh + 10 * bool(p.get("budget")) + 8 * bool(p.get("direct"))
+         + 7 * SOURCE_Q.get(p.get("source") or "", 0.5) - 30 * (p.get("eligibility") == "flag"))
+    return round(max(0.0, r))
 
 
 def rows(projects):

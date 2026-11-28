@@ -46,3 +46,19 @@ def test_cost_and_tabs():
     assert PJ.cost("li_intent", 100) == 0.2 and PJ.cost("reddit_intent", 50) == 0.12
     assert set(PJ.PAID) <= set(PJ.SOURCES) and all(PJ.SOURCES[k][2] in ("proj", "buy") for k in PJ.SOURCES)
     assert PJ.tab_of({"engagement": "Buy intent"}) == "buy" and PJ.tab_of({}) == "proj"
+
+
+def test_merge_drops_retired_sources():
+    from core import projects as PJ
+    now = PJ.dt.datetime.now(PJ.dt.timezone.utc)
+    out = PJ.merge({"a": {"id": "a", "source": "GTM Engineer Jobs", "posted": now.isoformat()}}, [{"id": "b", "source": "Himalayas", "posted": now.isoformat()}], now)
+    assert list(out) == ["b"]
+
+
+def test_rank_orders_fit_freshness_and_flag():
+    now = PJ.dt.datetime(2026, 11, 29, tzinfo=PJ.dt.timezone.utc)
+    base = {"fit": 80, "posted": "2026-11-29T00:00:00Z", "source": "n8n Community", "direct": True, "budget": "$1k"}
+    assert PJ.rank(base, now) == 89
+    assert PJ.rank({**base, "posted": "2026-11-22T00:00:00Z"}, now) == 79  # one week = half the freshness points
+    assert PJ.rank({**base, "eligibility": "flag"}, now) == 59
+    assert PJ.rank({**base, "fit": None}, now) == PJ.rank({**base, "fit": 40}, now)

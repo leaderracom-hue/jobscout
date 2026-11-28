@@ -6,6 +6,7 @@ Code is public; everything private lives elsewhere:
   * data (private GitHub repo GH_DATA_REPO): state.json + cv/en/*.pdf + cv/he/*.pdf
 Searching runs engine/mini-agent/scout.mjs (Node) — the same code as the local engine.
 """
+import collections
 import base64
 import datetime as dt
 import hmac
@@ -3278,7 +3279,7 @@ def _page_projects(tab):
             opts[k] = {"max": n, "queries": [x.strip() for x in q.splitlines() if x.strip()][:10] or c["queries"]}
         if tab == "proj":
             st.link_button("LinkedIn Posts: חיפוש ידני ↗", LINKEDIN_POSTS, help="אין אוטומציה על החשבון שלך. נפתח חיפוש פוסטים מהשבוע האחרון.")
-            st.caption("לא נכללו: Startup.jobs (Cloudflare), JustJoin.it (robots חוסם API), WWR (משרות מלאות), EvenLeads (למנויים).")
+            st.caption("לא נכללו: Startup.jobs (Cloudflare), WWR (משרות מלאות), EvenLeads (למנויים).")
         if sorted(pick) != sorted(on) and st.button("שמור בחירת מקורות", key=f"psave-{tab}"):
             keep = [k for k in (stored or []) if k in PJ.SOURCES and k not in mine]
             save_settings(lambda st_: st_.update(project_sources=keep + pick), "project sources")
@@ -3286,7 +3287,7 @@ def _page_projects(tab):
     paid = [k for k in pick if k in PJ.PAID]
     usd = sum(PJ.cost(k, opts[k]["max"]) for k in paid)
     ok = cost_row(usd, min(sum(opts[k]["max"] for k in paid) * 0.3, PROJ_SCORE_CAP) * 0.0055) if paid else True  # ~30% survive the filter; one click scores at most the cap
-    if paid and not (ok and st.checkbox(f"אשר הרצה בתשלום הפעם: עד ${usd:.2f} ב-Apify ({', '.join(paid)})", key=f"proj_paid_ok-{tab}")):
+    if paid and not (ok and st.checkbox(f"אשר הרצה בתשלום הפעם: עד ${usd:.2f} ב-Apify ({', '.join(paid)})", key=f"proj_paid_ok-{tab}-{usd:.2f}")):  # a new cost needs a new confirm
         pick = [k for k in pick if k not in PJ.PAID]  # no confirm = this run uses the free sources only
     a, b = st.columns(2)
     if a.button("🔄 חפש עכשיו" + (f" (עד ${usd:.2f})" if any(k in PJ.PAID for k in pick) else " (חינם)"), type="primary", width="stretch",
@@ -3295,26 +3296,43 @@ def _page_projects(tab):
         opt_file = out + ".opts.json"
         with open(opt_file, "w", encoding="utf-8") as fh:
             json.dump({k: v for k, v in opts.items() if k in pick}, fh)
+        mine_rows = [p for p in (s.get("projects") or {}).values() if PJ.tab_of(p) == tab]
+        with open(out + ".stored.json", "w", encoding="utf-8") as fh:
+            json.dump(mine_rows, fh)  # stored rows get re-checked against today's filters
         with st.spinner("מושך מהמקורות… (עד 4 דקות במקורות בתשלום)"):
-            r = subprocess.run(["node", str(APP / "engine/projects/find-projects.mjs"), "--sources", ",".join(pick), "--days", "30",
-                                "--opts", opt_file, "--out", out], capture_output=True, text=True, timeout=290,
-                               env={**os.environ, "APIFY_API_TOKEN": secret("APIFY_API_TOKEN") or ""})
-        os.remove(opt_file)
-        if r.returncode != 0:
-            st.error(f"המנוע נכשל: {_redact(r.stderr)[-300:]}")
+            try:
+                r = subprocess.run(["node", str(APP / "engine/projects/find-projects.mjs"), "--sources", ",".join(pick), "--days", "30",
+                                    "--opts", opt_file, "--stored", out + ".stored.json", "--out", out], capture_output=True, text=True,
+                                   timeout=290, env={**os.environ, "APIFY_API_TOKEN": secret("APIFY_API_TOKEN") or ""})
+                err = _redact(r.stderr)[-300:] if r.returncode != 0 else ""
+            except subprocess.TimeoutExpired:
+                err = "timeout"
+        for f in (opt_file, out + ".stored.json"):
+            os.remove(f)
+        if not os.path.exists(out):  # the engine writes after each source, so a timeout still leaves the finished ones
+            st.error(f"המנוע נכשל: {err}")
             return
         with open(out, encoding="utf-8") as fh:
             res = json.load(fh)
         os.remove(out)
-        update_state(lambda s_: s_.update(projects=PJ.merge(s_.get("projects"), res["items"])), "projects run")
+        if err:
+            st.warning("ההרצה נקטעה; נשמרו התוצאות של המקורות שהספיקו לסיים." if err == "timeout" else f"המנוע נכשל: {err}")
+        if not res.get("done"):
+            res["items"] = res["items"] + [p for p in mine_rows if p["id"] not in {i["id"] for i in res["items"]}]  # partial: never drop rows
+
+        def apply(s_):
+            got = {i["id"] for i in res["items"]}
+            merged = PJ.merge(s_.get("projects"), res["items"])
+            s_["projects"] = {i: v for i, v in merged.items() if PJ.tab_of(v) != tab or i in got}  # rows today's filters reject leave
+        update_state(apply, "projects run")
         st.session_state[f"proj_log-{tab}"] = res["log"]
-        st.session_state.pop(f"proj_paid_ok-{tab}", None)  # the next paid run needs a new confirm
+        st.session_state.pop(f"proj_paid_ok-{tab}-{usd:.2f}", None)  # the next paid run needs a new confirm
         st.rerun()
     if st.session_state.get(f"proj_log-{tab}"):
         st.caption(" · ".join(f"{k}: {v.get('kept', 0)}/{v.get('pulled', 0)}" + (f" ⚠ {str(v['error'])[:40]}" if v.get("error") else "")
                               for k, v in st.session_state[f"proj_log-{tab}"].items()))
-    projects = [p for p in (s.get("projects") or {}).values() if PJ.tab_of(p) == tab]
-    todo = [p for p in projects if p.get("fit") is None]
+    projects = [p for p in (s.get("projects") or {}).values() if PJ.tab_of(p) == tab and p.get("source") not in PJ.RETIRED]
+    todo = [p for p in projects if p.get("fit") is None and not p.get("score_err")]
     if b.button(f"✨ דרג עם Claude ({min(len(todo), PROJ_SCORE_CAP)} מתוך {len(todo)})", width="stretch", disabled=not todo, key=f"pscore-{tab}"):
         scored = {}
         with st.spinner("מדרג…"):
@@ -3322,6 +3340,7 @@ def _page_projects(tab):
                 try:
                     scored[p["id"]] = score_project(p)
                 except Exception as e:
+                    scored[p["id"]] = {"score_err": _redact(e)[:80]}  # skip it next click
                     st.warning(f"{str(p.get('title') or p['id'])[:40]}: {_redact(e)[:80]}")
 
         def m(s_):
@@ -3334,13 +3353,20 @@ def _page_projects(tab):
     if not projects:
         st.info("עדיין אין תוצאות. סמן מקורות ולחץ על 'חפש עכשיו'.")
         return
-    f1, f2, f3 = st.columns(3)
-    min_fit = f1.slider("ציון מינימלי", 0, 100, 0, 5, key=f"pfit-{tab}")
-    srcs = f2.multiselect("מקור", sorted({p.get("source") or "" for p in projects}), key=f"psrcf-{tab}")
+    f1, f3 = st.columns(2)
+    min_fit = f1.slider("ציון התאמה מינימלי (לא מדורגים תמיד מוצגים)", 0, 100, 0, 5, key=f"pfit-{tab}")
     hide_flag = f3.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
-    view = [p for p in projects if (p.get("fit") or 0) >= min_fit and (not srcs or p.get("source") in srcs)
-            and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") != "not_a_project"]
-    view.sort(key=lambda p: (p.get("fit") if p.get("fit") is not None else -1, str(p.get("posted"))), reverse=True)
+    shown = [p for p in projects if (p.get("fit") is None or p["fit"] >= min_fit)
+             and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") not in ("not_a_project", "full_time")]
+    stat_n = collections.Counter(p.get("status") or "new" for p in shown)
+    stat = st.pills("סטטוס", list(PJ.STATUSES), default="new", key=f"pstat-{tab}",
+                    format_func=lambda k: f"{PJ.STATUSES[k]} ({stat_n.get(k, 0)})") or "new"
+    shown = [p for p in shown if (p.get("status") or "new") == stat]
+    src_n = collections.Counter(p.get("source") or "" for p in shown)
+    srcs = st.pills("מקור", sorted(src_n, key=lambda k: -src_n[k]), selection_mode="multi", key=f"psrcf-{tab}",
+                    format_func=lambda k: f"{k} ({src_n[k]})")
+    view = [p for p in shown if not srcs or p.get("source") in srcs]
+    view.sort(key=lambda p: (PJ.rank(p), str(p.get("posted"))), reverse=True)
     df = pd.DataFrame(PJ.rows(view), columns=PJ.COLUMNS)
     buf = io.BytesIO()
     df.to_excel(buf, index=False)
@@ -3354,9 +3380,10 @@ def _page_projects(tab):
         fit = p.get("fit")
         with st.container(border=True):
             c1, c2 = st.columns([1, 8])
-            c1.markdown(f'<div class="fit {fit_cls(fit)}">{fit if fit is not None else "—"}<small>התאמה</small></div>', unsafe_allow_html=True)
+            c1.markdown(f'<div class="fit {fit_cls(fit)}">{PJ.rank(p)}<small>דירוג</small></div>', unsafe_allow_html=True)
             c2.text(p.get("title") or "")  # scraped text: plain text, so no markdown links or remote images
             c2.text(f"{p.get('company') or 'חברה: לא נמצא'} · {p.get('source') or ''} · {str(p.get('posted'))[:10]} · {p.get('budget') or 'תקציב לא צוין'}"
+                    + f" · התאמה {fit if fit is not None else 'לא דורג (נחשב 40)'}"
                     + (" · ⚠ לבדוק תושבות" if p.get("eligibility") == "flag" else ""))
             if p.get("why"):
                 c2.text(p["why"])
@@ -3367,6 +3394,11 @@ def _page_projects(tab):
                 c2.caption(f"מפרסם: {po['name']}")
                 if str(po.get("profile") or "").startswith("https://"):
                     c2.link_button("פרופיל המפרסם ↗", po["profile"])
+            bs = c2.columns(3)
+            for col, (k, lbl) in zip(bs, [(k, v) for k, v in PJ.STATUSES.items() if k != (p.get("status") or "new")]):
+                if col.button("↩ " + lbl if k == "new" else lbl, key=f"pst-{k}-{p['id']}", width="stretch"):
+                    update_state(lambda s_, i=p["id"], k=k: s_.get("projects", {}).get(i, {}).update(status=k), "project status")
+                    st.rerun()
             with c2.expander("👤 מקבלי החלטות ומייל"):
                 if st.toggle("פתח (חיפוש מייל בתשלום רק בלחיצה)", key=f"popen-{p['id']}"):
                     outreach_panel(s, "p:" + p["id"], {**p, "poster": po.get("name") or "", "key": "p:" + p["id"]})

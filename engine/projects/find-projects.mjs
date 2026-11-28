@@ -16,7 +16,7 @@ const OPTS = arg("--opts") ? JSON.parse(fs.readFileSync(arg("--opts"), "utf8")) 
 export function opt(key, queries, max) {
   const o = OPTS[key] || {}, q = (o.queries || []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10);
   const qs = q.length ? q : queries, n = Math.max(1, Math.min(500, Number(o.max) || max));
-  return { qs, n, per: Math.max(1, Math.ceil(n / qs.length)) };
+  return { qs, n, per: Math.max(1, Math.floor(n / qs.length)) };  // floor: never bill past the confirmed max
 }
 const CUTOFF = Date.now() - DAYS * 864e5;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -40,7 +40,7 @@ async function pool(items, n, fn) { const out = []; let i = 0; await Promise.all
 
 // ---------- filters (each has a self-check below) ----------
 // the fields asked for: AI Agents, AI/Business/Marketing Automation, CRM, ERP, GTM Engineering, n8n, Make, MCP, Voice AI, System Integrations
-export const TOPIC = /\b(ai[- ]?(agents?|automation|consultant|product|solutions?|implementation|specialist|builder|engineer|integration|workflows?|transformation|ops)|agentic|llm|chatbot|gpt|claude|automations?|automate|workflows?|n8n|zapier|make\.com|make scenarios?|integromat|mcp|voice (ai|agents?|bots?)|vapi|retell|crm|hubspot|salesforce|gohighlevel|ghl|pipedrive|erp|netsuite|odoo|gtm|go[- ]to[- ]market|rev ?ops|marketing (automation|ops|operations|technology)|martech|lead gen\w*|integrations?|api integration|airtable|product manager|project manager|implementation)\b/i;
+export const TOPIC = /\b(ai[- ]?(agents?|automation|consultant|product|solutions?|implementation|specialist|builder|engineer|integration|workflows?|transformation|ops)|agentic|llm|chatbot|claude|automations?|automate|n8n|zapier|make\.com|make scenarios?|integromat|mcp|voice (ai|agents?|bots?)|vapi|retell|crm|hubspot|salesforce|gohighlevel|ghl|pipedrive|erp|netsuite|odoo|gtm|go[- ]to[- ]market|rev ?ops|marketing (automation|ops|operations|technology)|martech|lead gen\w*|api integration|airtable)\b/i;  // 29 Nov: generic words (workflow, integration, gpt, PM) let recruiter spam through
 export const DROP = /\b(qa|tester|testing engineer|translat\w*|interpret\w*|linguist|annotat\w*|rater|ai trainer|data entry|virtual assistant|commission[- ]only|commission based|unpaid|volunteer|equity[- ]only|internship|intern|cyber\w*|penetration|video edit\w*|graphic design\w*|logo|onlyfans|crypto trading bot|homework)\b|\b(german|french|dutch|bahasa|spanish|portuguese|italian)[- ]speaking|(fluent|native|proficient)( in)? (german|french|dutch|bahasa|spanish|portuguese|italian|polish)/i;
 // German/French ads and roles closed by country in the title
 export const NON_EN = /\((m\/w\/d|w\/m\/d|h\/f|f\/h)\)|\b(vertrieb\w*|freiberufl\w*|mitarbeiter\w*|teilzeit|homeoffice|alternance)\b|\b(philippines|india|latam|us market|france|germany|dach)\b/i;
@@ -48,7 +48,7 @@ export const relevant = (t) => TOPIC.test(t) && !DROP.test(t);
 // a forum post by someone selling their own time, not hiring
 export const isOffering = (t) => /\[?for hire\]?|seeking (freelance|work)|^location:|\bwilling to relocate\b|\bavailable for\b|\boffering\b|\bi (can|will) (build|help|automate)|looking for (new |small |freelance |paid )?(n8n |make |automation |ai )*(projects|work|clients|gigs|opportunit)|\bportfolio\b.*\bhire me\b|\bhire me\b/i.test(t);
 // a full-time employee role posted as if it were a contract
-export const fullTimeOnly = (t) => /\b(full[- ]time (employee|position|role|employment)|w-?2 only|permanent (role|position)|salary \+ benefits|401k)\b/i.test(t) && !/\b(contract|freelance|contractor|1099|b2b)\b/i.test(t);
+export const fullTimeOnly = (t) => /\b(full[- ]time (employee|position|role|employment)|w-?2 only|permanent (role|position)|salary \+ benefits|401k)\b/i.test(t) && !/\b((contract|freelance)[- ]?(role|position|basis|project|engagement|work)|\d+[- ]months? contract|contract[- ]to[- ]hire|1099|b2b)\b/i.test(t);  // a contract *engagement*, not any "contract" word
 
 // eligibility: 3 outcomes. block = we cannot take it from Israel; flag = must check before applying; ok.
 const HARD = [
@@ -66,8 +66,9 @@ const SOFT = [
 ];
 export function eligibility(text) {
   const t = String(text || "");
-  const open = /\b(worldwide|anywhere|global(ly)?|any (country|location|time ?zone)|israel)\b/i.test(t);
-  for (const [rx, why] of HARD) { const m = t.match(rx); if (m && !(open && why === "מוגבל למדינה")) return { status: "block", reason: why, match: m[0] }; }
+  const OPEN = /\b(worldwide|anywhere|global(ly)?|any (country|location|time ?zone)|israel)\b/i;
+  const sentenceOf = (i) => t.slice(t.lastIndexOf(".", i) + 1, t.indexOf(".", i) < 0 ? t.length : t.indexOf(".", i));  // an explicit "only/must" block is lifted only by an open word in its own sentence
+  for (const [rx, why] of HARD) { const m = t.match(rx); if (m && !(why === "מוגבל למדינה" && (OPEN.test(sentenceOf(m.index)) || (OPEN.test(t) && !/only|must|require/i.test(m[0]))))) return { status: "block", reason: why, match: m[0] }; }
   const flags = SOFT.filter(([rx]) => rx.test(t)).map(([rx, why]) => ({ reason: why, match: t.match(rx)[0] }));
   return { status: flags.length ? "flag" : "ok", flags };
 }
@@ -115,6 +116,7 @@ export function justjoinRow(x) {
     engagement: "חוזה B2B", location: "Remote · " + (x.country || "PL"), poster: null };
 }
 export function redditRow(p) {
+  if (/^\[\s*hiring\s*\][^·]+\sat\s[^·]+·/i.test(p.title || "")) return null;  // job-feed bot repost of a full-time ad
   const hire = /\[\s*hiring\s*\]|hiring|looking for (an? )?([\w&.-]+ ){0,3}(freelancer|developer|expert|contractor|builder)s?/i;
   if (!hire.test(p.title || "") && !/hiring/i.test(p.flairText || "")) return null;
   return { source: "Reddit", title: p.title, company: "", url: p.url, posted: iso(p.createdAt), desc: String(p.body || "").slice(0, 6000),
@@ -210,8 +212,9 @@ export const SOURCES = {
   // 28 Nov: PAID (Apify solidcode/justjoin-it-scraper, ~$0.001/job). Polish IT board; only remote B2B/freelance rows are kept.
   justjoin: { label: "JustJoin.it", kind: "Apify", async run() {
     const o = opt("justjoin", ["automation", "n8n", "AI agent", "CRM"], 200);
-    const all = [];
-    for (const q of o.qs) all.push(...await apify("solidcode~justjoin-it-scraper", { keywords: q, maxItems: o.per, includeDescription: true, sortBy: "newest", workingMode: ["remote"] }));
+    const got = await Promise.allSettled(o.qs.map((q) => apify("solidcode~justjoin-it-scraper", { keywords: q, maxItems: o.per, includeDescription: true, sortBy: "newest", workingMode: ["remote"] })));
+    if (got.every((g) => g.status === "rejected")) throw got[0].reason;
+    const all = got.flatMap((g) => (g.status === "fulfilled" ? g.value : []));  // a failed query keeps the paid results of the others
     return [...new Map(all.map((x) => [x.slug || x.url, x])).values()].map(justjoinRow).filter(Boolean);
   } },
   ajb: { label: "Automation Job Board", kind: "דף", async run() {
@@ -251,13 +254,13 @@ export function filterAll(rows) {
     if (!g.title || !g.url) { drop("חסר"); continue; }
     if (g.posted && new Date(g.posted).getTime() < CUTOFF) { drop("ישן"); continue; }
     // forum posts are judged on the whole post; job boards on the title (a sales job that mentions "CRM" in its text is not a project)
-    if (!relevant(g.direct ? text : g.title) || DROP.test(g.title) || NON_EN.test(g.title)) { drop("לא בתחום"); continue; }
+    if (!relevant(g.direct ? `${g.title} ${String(g.desc || "").slice(0, 300)}` : g.title) || DROP.test(g.title) || NON_EN.test(g.title)) { drop("לא בתחום"); continue; }
     if (g.direct && isOffering(g.title + " " + String(g.desc || "").slice(0, 300))) { drop("מציע את עצמו"); continue; }
     if (fullTimeOnly(text)) { drop("משרה מלאה"); continue; }
     if (jerusalemOnly(g.location)) { drop("אזור ירושלים"); continue; }
     const el = eligibility(loc);
     if (el.status === "block") { drop(el.reason); continue; }
-    const k1 = canonUrl(g.url), k2 = g.company ? `${norm(g.title)}|${norm(g.company)}` : ["LinkedIn Posts", "LinkedIn Buy Intent", "GTM Engineer Jobs"].includes(g.source) ? `t|${norm(g.title)}` : null;  // reshared LinkedIn posts
+    const k1 = canonUrl(g.url), k2 = g.company ? `${norm(g.title)}|${norm(g.company)}` : ["LinkedIn Posts", "LinkedIn Buy Intent"].includes(g.source) ? `t|${norm(g.title)}` : null;  // reshared LinkedIn posts
     if (seen.has(k1) || (k2 && seen.has(k2))) { drop("כפילות"); continue; }
     seen.add(k1); if (k2) seen.add(k2);
     kept[g.source] = (kept[g.source] || 0) + 1;
@@ -268,7 +271,7 @@ export function filterAll(rows) {
 }
 
 function selfCheck() {
-  assert.deepEqual(opt("nope", ["a", "b", "c"], 100), { qs: ["a", "b", "c"], n: 100, per: 34 });
+  assert.deepEqual(opt("nope", ["a", "b", "c"], 100), { qs: ["a", "b", "c"], n: 100, per: 33 });
   assert.ok(liIntentRow({ content: "Can anyone recommend an n8n expert? We need to automate our CRM" }));
   assert.ok(!liIntentRow({ content: "5 lessons from building AI agents" }));
   assert.ok(redditIntentRow({ title: "Looking for an automation agency for our clinic", username: "bob" }));
@@ -295,6 +298,10 @@ function selfCheck() {
   assert.ok(isOffering("Looking for small n8n automation projects"));
   assert.ok(!isOffering("Looking for an n8n developer for ongoing project"));
   assert.ok(fullTimeOnly("Full-time employee position, salary + benefits"));
+  assert.ok(fullTimeOnly("Full-time employee position. No contractors or agencies."));
+  assert.ok(!redditRow({ title: "[Hiring] Cloud Engineer at Itility, Llc · US", flairText: "Hiring" }));
+  assert.ok(!relevant("Sr Lead Infrastructure Engineer, improve team workflows and integrations"));
+  assert.equal(eligibility("We are a global team. US only applicants.").status, "block");
   assert.ok(!fullTimeOnly("Full-time contract, 6 months, B2B"));
   assert.equal(eligibility("Remote, US only").status, "block");
   assert.equal(eligibility("Must be authorized to work in the United States").status, "block");
@@ -326,15 +333,21 @@ async function main() {
   selfCheck();
   if (process.argv.includes("--self-check")) return;
   const pick = (arg("--sources", Object.keys(SOURCES).filter((k) => SOURCES[k].kind !== "Apify").join(","))).split(",").filter((k) => SOURCES[k]);
-  const rows = [], log = {};
-  for (const k of pick) {
+  // stored rows go first (a stored score wins a dedupe) and are re-checked against today's rules
+  const stored = arg("--stored") ? JSON.parse(fs.readFileSync(arg("--stored"), "utf8")) : [];
+  const rows = [], log = {}, out = arg("--out", null);
+  const write = (done) => {
+    const { items, dropped, kept } = filterAll([...stored, ...rows]);
+    for (const k of pick) if (log[k]) log[k].kept = kept[SOURCES[k].label] || 0;
+    const res = { at: new Date().toISOString(), days: DAYS, items, log, dropped, done };
+    if (out) fs.writeFileSync(out, JSON.stringify(res)); else if (done) console.log(JSON.stringify({ log, dropped, n: items.length }, null, 1));
+  };
+  // parallel, and written after each source: a slow paid source cannot cost the results of the others
+  await Promise.all(pick.map(async (k) => {
     try { const raw = await SOURCES[k].run(); rows.push(...raw); log[k] = { pulled: raw.length }; }
     catch (e) { log[k] = { pulled: 0, error: String(e.message).slice(0, 120) }; }
-  }
-  const { items, dropped, kept } = filterAll(rows);
-  for (const k of pick) log[k].kept = kept[SOURCES[k].label] || 0;
-  const res = { at: new Date().toISOString(), days: DAYS, items, log, dropped };
-  const out = arg("--out", null);
-  if (out) fs.writeFileSync(out, JSON.stringify(res)); else console.log(JSON.stringify({ log, dropped, n: items.length }, null, 1));
+    write(false);
+  }));
+  write(true);
 }
 main().catch((e) => { console.error(e); process.exit(1); });
