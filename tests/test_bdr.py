@@ -27,4 +27,13 @@ def test_lead_rows():
 
 def test_reply_rows():
     r = bdr.reply_rows([{"correspondentProfile": {"firstName": "A", "lastName": "B"}, "lastMessageText": "yes", "lastMessageAt": "2026-11-29T10:11:12Z"}])[0]
-    assert r["name"] == "A B" and r["at"] == "2026-11-29 10:11"
+    assert r["name"] == "A B" and r["at"] == "2026-11-29 10:11" and r["new"] == ""
+    assert bdr.reply_rows([{"read": False}])[0]["new"] == "🔥"
+
+
+def test_daily_and_kpis():
+    by = {f"2026-11-{d:02d}T00:00:00Z": {"connectionsSent": d} for d in range(1, 21)}
+    rows = bdr.daily_rows(by, "2026-11-18")
+    assert len(rows) == 14 and rows[0]["יום"] == "2026-11-05" and rows[-1]["הזמנות"] == 18
+    k = bdr.kpis({"connectionsSent": 40, "connectionsAccepted": 10, "messagesSent": 0, "autoTaggedInterested": 2}, 504)
+    assert k["accept_rate"] == "25%" and k["reply_rate"] == "–" and k["interested"] == 2 and k["leads"] == 504
