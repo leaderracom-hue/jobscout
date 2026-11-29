@@ -1129,8 +1129,8 @@ def card(j, new=False):
                    + (f" · הכרעה: {E(str(ev['tie'].get('disagreement') or ''))}" if ev.get("tie") else "") + "</span>")
     meta2 = " · ".join(BOARD.get(b, b) for b in j.get("boards", []))
     if cv:
-        meta2 += f" · קורות חיים מומלצים: <bdi class='t-cv'>{E(cv.replace('.pdf', ''))}</bdi>"
-    det.append(f"<span class='sub'>מקור: {meta2}</span>")
+        meta2 += f" · קו״ח: <bdi class='t-cv'>{E(cv.replace('.pdf', ''))}</bdi>"
+    tags = f"{tags or ''}<span class='tag'>מקור: {meta2}</span>"  # Assaf 29 Nov: source + CV next to the tags, not inside the details
     bd = set(j.get("boards") or [])
     if bd & {"careers", "himalayas"} and "linkedin" not in bd:  # Assaf 21 Nov: same job on LinkedIn (poster, Easy Apply, people)
         li = "https://www.linkedin.com/jobs/search/?keywords=" + requests.utils.quote(f"{j.get('title') or ''} {j.get('company') or ''}".strip())
