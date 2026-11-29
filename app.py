@@ -898,6 +898,16 @@ def apify_usage():
         return None, None
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def apify_cycle():
+    """(start, end) of the Apify billing cycle as aware datetimes, or None."""
+    try:
+        c = requests.get("https://api.apify.com/v2/users/me/limits", headers={"Authorization": "Bearer " + str(secret("APIFY_API_TOKEN"))}, timeout=10).json()["data"]["monthlyUsageCycle"]
+        return tuple(dt.datetime.fromisoformat(c[x].replace("Z", "+00:00")) for x in ("startAt", "endAt"))
+    except Exception:
+        return None
+
+
 def active_batch():
     """The search running now on this server (it survives a page refresh), else this session's last one."""
     live = [(b, i) for b, i in SH["batches"].items() if not i["done"]]
@@ -2718,9 +2728,9 @@ def page_tailor():
     tailor_flow(s, k)
 
 
-def tailor_flow(s, k):
+def tailor_flow(s, k, coll="jobs", j=None):
     """Scan, gap analysis, skills, tailored version and downloads for one job; used by the tailor page and in place on a job card."""
-    j = s["jobs"][k]
+    j = j or s[coll][k]  # projects pass their row; the scan is saved back to the same collection
     lang = j.get("lang", "en")
     files = cv_files(lang) or cv_files("en")
     scan = j.get("cvscan")
@@ -2728,7 +2738,7 @@ def tailor_flow(s, k):
         with st.spinner("סורק את כל קורות החיים מול המשרה… (כ-20 שניות)"):
             try:
                 scan = cv_scan(j, lang)
-                update_state(lambda st_: st_["jobs"].get(k, {}).__setitem__("cvscan", scan), f"cv scan: {k}")
+                update_state(lambda st_: st_.get(coll, {}).get(j.get("id") or k, {}).__setitem__("cvscan", scan), f"cv scan: {k}")
                 st.session_state.pop(f"tailor_cv_{k}", None)
             except Exception as e:
                 st.info(f"סריקת קורות החיים נכשלה: {_redact(e)[:150]}", icon="⚠️")
@@ -3274,7 +3284,7 @@ def project_card(s, p):
             tags += f"<span class='tag'><bdi>{E(str(x))}</bdi></span>"
     if p.get("kind"):
         tags += f"<span class='tag t-kw'>{E(str(p['kind']))}</span>"
-    det = [E(str(p.get("desc") or ""))[:1500].replace(chr(10), "<br>")]
+    det = [E(str(p.get("desc") or ""))[:1500].replace(chr(10), "<br>") or "המקור לא מסר תיאור (ב-JustJoin רק כותרת, חברה ושכר). פתח את הפרויקט כדי לקרוא אותו."]
     if po.get("name"):
         det.insert(0, f"<b>מפרסם:</b> <bdi>{E(str(po['name']))}</bdi>" + (f" · {E(str(po.get('role') or ''))}" if po.get("role") else ""))
     with st.container(border=True):
@@ -3298,7 +3308,8 @@ def project_card(s, p):
                 st.link_button("החברה בלינקדאין", _li_search("site:linkedin.com/company", f'"{p["company"]}"'), icon=":material/domain:")
             if prof.startswith("https://") and not li:
                 st.link_button("פרופיל במקור", prof, icon=":material/account_circle:")
-            for kind_, lbl_, ic_ in (("cover", "מכתב מקדים", ":material/mail:"), ("note", "הערה אישית", ":material/chat:")):
+            for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
+                                     ("note", "הערה אישית", ":material/chat:")):
                 if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
                     cur = st.session_state.get("card_panel")
                     st.session_state.card_panel = None if cur == (k, kind_) else (k, kind_)
@@ -3311,11 +3322,59 @@ def project_card(s, p):
         panel = st.session_state.get("card_panel")
         if panel and panel[0] == k:
             with c2.container(border=True):
-                _gen_panel({**p, "key": k}, panel[1])
+                if panel[1] == "tailor":
+                    tailor_flow(s, k, "projects", {**p, "key": k})
+                else:
+                    _gen_panel({**p, "key": k}, panel[1])
         with c2.expander("👤 איש קשר: מקבלי החלטות ומייל"):
             st.caption("שלושה ערוצים: הודעה בלינקדאין (כפתור למעלה), תגובה בפוסט המקורי, או מייל. חיפוש המייל בתשלום רץ רק בלחיצה, ושום דבר לא נשלח אוטומטית.")
             if st.toggle("פתח (חיפוש מייל בתשלום רק בלחיצה)", key=f"popen-{p['id']}"):
                 outreach_panel(s, k, {**p, "poster": po.get("name") or "", "key": k})
+
+
+def project_results(tab):
+    """Assaf 29 Nov: project / buy-intent results on their own page, like the jobs inbox."""
+    import io
+    from core import projects as PJ
+    s = load_state()[0]
+    projects = [p for p in (s.get("projects") or {}).values() if PJ.tab_of(p) == tab and p.get("source") not in PJ.RETIRED]
+    if not projects:
+        st.info("עדיין אין תוצאות. סמן מקורות ולחץ על 'חפש עכשיו'.")
+        return
+    # Assaf 29 Nov: same filter row as the job search: text search, score, sort; residency toggle kept
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        q = st.text_input("חיפוש", placeholder="חיפוש חברה, כותרת או מפרסם", key=f"pq-{tab}", label_visibility="collapsed", icon=":material/search:", width="stretch")
+        min_fit = st.selectbox("ציון", [0, 60, 70, 80], format_func=lambda v: "כל הציונים" if not v else f"ציון {v}+", key=f"pfit-{tab}", label_visibility="collapsed", width=150)
+        psort = st.selectbox("מיון", ["rank", "new", "company", "source"], key=f"psort-{tab}", label_visibility="collapsed", width=160,
+                             format_func={"rank": "מיון: דירוג", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get)
+        hide_flag = st.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
+    ql = (q or "").strip().lower()
+    shown = [p for p in projects if (p.get("fit") is None or p["fit"] >= min_fit)
+             and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") not in ("not_a_project", "full_time")
+             and (not ql or ql in " ".join(str(x or "") for x in (p.get("title"), p.get("company"), (p.get("poster") or {}).get("name"))).lower())]
+    stat_n = collections.Counter(p.get("status") or "new" for p in shown)
+    stat = st.pills("סטטוס", list(PJ.STATUSES), default="new", key=f"pstat-{tab}",
+                    format_func=lambda k: f"{PJ.STATUSES[k]} ({stat_n.get(k, 0)})") or "new"
+    shown = [p for p in shown if (p.get("status") or "new") == stat]
+    src_n = collections.Counter(p.get("source") or "" for p in shown)
+    srcs = st.pills("מקור", sorted(src_n, key=lambda k: -src_n[k]), selection_mode="multi", key=f"psrcf-{tab}",
+                    format_func=lambda k: f"{k} ({src_n[k]})")
+    view = [p for p in shown if not srcs or p.get("source") in srcs]
+    view.sort(key=lambda p: (PJ.rank(p), str(p.get("posted"))), reverse=True)
+    if psort == "new":
+        view.sort(key=lambda p: str(p.get("posted") or ""), reverse=True)
+    elif psort in ("company", "source"):
+        view.sort(key=lambda p: str(p.get(psort) or "~").lower())  # stable: rank order kept inside each group
+    df = pd.DataFrame(PJ.rows(view), columns=PJ.COLUMNS)
+    buf = io.BytesIO()
+    df.to_excel(buf, index=False)
+    e1, e2 = st.columns(2)
+    name = "buy-intent" if tab == "buy" else "projects"
+    e1.download_button("⬇ CSV", df.to_csv(index=False).encode("utf-8-sig"), f"{name}.csv", "text/csv", width="stretch", key=f"pcsv-{tab}")
+    e2.download_button("⬇ Excel", buf.getvalue(), f"{name}.xlsx", width="stretch", key=f"pxls-{tab}")
+    st.caption(f"{len(view)} מוצגים מתוך {len(projects)}")
+    for p in view[:80]:
+        project_card(s, p)
 
 def page_projects(tab="proj"):
     try:
@@ -3430,43 +3489,7 @@ def _page_projects(tab):
         if scored:
             update_state(m, "projects scored")
             st.rerun()
-    if not projects:
-        st.info("עדיין אין תוצאות. סמן מקורות ולחץ על 'חפש עכשיו'.")
-        return
-    # Assaf 29 Nov: same filter row as the job search: text search, score, sort; residency toggle kept
-    with st.container(horizontal=True, vertical_alignment="bottom"):
-        q = st.text_input("חיפוש", placeholder="חיפוש חברה, כותרת או מפרסם", key=f"pq-{tab}", label_visibility="collapsed", icon=":material/search:", width="stretch")
-        min_fit = st.selectbox("ציון", [0, 60, 70, 80], format_func=lambda v: "כל הציונים" if not v else f"ציון {v}+", key=f"pfit-{tab}", label_visibility="collapsed", width=150)
-        psort = st.selectbox("מיון", ["rank", "new", "company", "source"], key=f"psort-{tab}", label_visibility="collapsed", width=160,
-                             format_func={"rank": "מיון: דירוג", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get)
-        hide_flag = st.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
-    ql = (q or "").strip().lower()
-    shown = [p for p in projects if (p.get("fit") is None or p["fit"] >= min_fit)
-             and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") not in ("not_a_project", "full_time")
-             and (not ql or ql in " ".join(str(x or "") for x in (p.get("title"), p.get("company"), (p.get("poster") or {}).get("name"))).lower())]
-    stat_n = collections.Counter(p.get("status") or "new" for p in shown)
-    stat = st.pills("סטטוס", list(PJ.STATUSES), default="new", key=f"pstat-{tab}",
-                    format_func=lambda k: f"{PJ.STATUSES[k]} ({stat_n.get(k, 0)})") or "new"
-    shown = [p for p in shown if (p.get("status") or "new") == stat]
-    src_n = collections.Counter(p.get("source") or "" for p in shown)
-    srcs = st.pills("מקור", sorted(src_n, key=lambda k: -src_n[k]), selection_mode="multi", key=f"psrcf-{tab}",
-                    format_func=lambda k: f"{k} ({src_n[k]})")
-    view = [p for p in shown if not srcs or p.get("source") in srcs]
-    view.sort(key=lambda p: (PJ.rank(p), str(p.get("posted"))), reverse=True)
-    if psort == "new":
-        view.sort(key=lambda p: str(p.get("posted") or ""), reverse=True)
-    elif psort in ("company", "source"):
-        view.sort(key=lambda p: str(p.get(psort) or "~").lower())  # stable: rank order kept inside each group
-    df = pd.DataFrame(PJ.rows(view), columns=PJ.COLUMNS)
-    buf = io.BytesIO()
-    df.to_excel(buf, index=False)
-    e1, e2 = st.columns(2)
-    name = "buy-intent" if tab == "buy" else "projects"
-    e1.download_button("⬇ CSV", df.to_csv(index=False).encode("utf-8-sig"), f"{name}.csv", "text/csv", width="stretch", key=f"pcsv-{tab}")
-    e2.download_button("⬇ Excel", buf.getvalue(), f"{name}.xlsx", width="stretch", key=f"pxls-{tab}")
-    st.caption(f"{len(view)} מוצגים מתוך {len(projects)}")
-    for p in view[:80]:
-        project_card(s, p)
+    st.page_link(PAGES["projects"], label=f"הצג את התוצאות ({len(projects)}) בעמוד הפרויקטים", icon=":material/arrow_back:")  # Assaf 29 Nov: results on their own page, like jobs
 
 
 def page_icp():
@@ -3649,6 +3672,9 @@ def page_bdr():
 
 PAGES = {
     "inbox": st.Page(page_jobs, title="משרות", icon=":material/inbox:", url_path="jobs", default=True),
+    "projects": st.Page(lambda: _subview("proj_view", {"proj": "🧩 פרויקטים", "buy": "🎯 Buy intent"},
+                                         {"proj": lambda: project_results("proj"), "buy": lambda: project_results("buy")}),
+                        title="פרויקטים", icon=":material/work_history:", url_path="projects"),
     "search": st.Page(page_search_all, title="חיפוש", icon=":material/search:", url_path="search"),
     "tracker": st.Page(page_tracker, title="הגשות", icon=":material/view_kanban:", url_path="applications"),
     "tailor": st.Page(page_tailor, title="קורות חיים", icon=":material/edit_document:", url_path="tailor"),
@@ -3672,11 +3698,31 @@ with st.sidebar:
     usd, cap_usd = apify_usage()
     st.markdown(f"<div class='side-kpi'><span>משרות פתוחות</span><b>{open_n}</b></div>"
                 f"<div class='side-kpi'><span>חיפושים היום</span><b>{runs_today(state)}/{cap}</b></div>", unsafe_allow_html=True)
-    with st.popover("שימוש החודש", icon=":material/data_usage:", width="stretch"):
-        st.markdown(f"<div class='side-kpi'><span>Claude החודש (טוקנים)</span><b>{(_tin + _tout) / 1e6:.2f}M</b></div>"
-                    f"<div class='side-kpi'><span>קלט / פלט</span><b>{_tin / 1e6:.2f}M / {_tout / 1e6:.2f}M</b></div>"
-                    + (f"<div class='side-kpi'><span>Apify החודש</span><b>${usd:.2f} מתוך ${cap_usd:.0f}</b></div>" if usd is not None else ""),
-                    unsafe_allow_html=True)
+    # Assaf 29 Nov: Apify balance, Claude cost and tokens always visible, not inside a popover
+    _pi, _po = PRICE[MODEL]
+    _cusd = _tin / 1e6 * _pi + _tout / 1e6 * _po  # upper bound: cache reads are counted at the full input price
+    _calls = _u.get("calls", 0) + _p.get("calls", 0)
+    _mon = dt.datetime.now(IL).strftime("%Y-%m")
+    _mr = [r for r in state.get("runs", []) if str(r.get("at", "")).startswith(_mon)]
+    _per = (sum(r.get("apifyUsd") or 0 for r in _mr) + sum(r.get("claudeUsd") or 0 for r in _mr)) / len(_mr) if _mr else None
+    _new = sum(r.get("new") or 0 for r in _mr)
+    _cyc = apify_cycle()
+    _run = None
+    if usd and _cyc:  # pace over the Apify billing cycle (18th to 17th), not the calendar month
+        _now = dt.datetime.now(dt.timezone.utc)
+        _days_in = max(1.0, (_now - _cyc[0]).total_seconds() / 86400)
+        _run = min((cap_usd - usd) / (usd / _days_in), (_cyc[1] - _now).total_seconds() / 86400)
+    st.markdown("<div class='side-kpi'><span><b>שימוש החודש</b></span><b></b></div>"
+                + (f"<div class='side-kpi'><span>יתרת Apify</span><b>${cap_usd - usd:.2f}</b></div>"
+                   f"<div class='side-kpi'><span>Apify נוצל</span><b>${usd:.2f} / ${cap_usd:.0f}</b></div>" if usd is not None else
+                   "<div class='side-kpi'><span>Apify</span><b>לא ידוע</b></div>")
+                + f"<div class='side-kpi'><span>עלות Claude (משוער)</span><b>${_cusd:.2f}</b></div>"
+                f"<div class='side-kpi'><span>טוקנים קלט / פלט</span><b>{_tin / 1e6:.1f}M / {_tout / 1e6:.1f}M</b></div>"
+                f"<div class='side-kpi'><span>קריאות ל-Claude</span><b>{_calls:,}</b></div>"
+                + (f"<div class='side-kpi'><span>עלות ממוצעת לחיפוש</span><b>${_per:.3f}</b></div>" if _per is not None else "")
+                + (f"<div class='side-kpi'><span>עלות למשרה חדשה</span><b>${_per * len(_mr) / _new:.2f}</b></div>" if _per is not None and _new else "")
+                + (f"<div class='side-kpi'><span>Apify יספיק לעוד</span><b>~{_run:.0f} ימים (מתחדש {_cyc[1]:%d.%m})</b></div>" if _run is not None else ""),
+                unsafe_allow_html=True)
     _b, _info = active_batch()
     if _info and not _info["done"]:
         st.fragment(run_every=4)(progress_live)(compact=True)
