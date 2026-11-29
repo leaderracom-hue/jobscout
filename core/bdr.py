@@ -46,8 +46,26 @@ def hr_campaigns(key):
 
 
 def hr_stats(key, ids):
-    s = hr(key, "get_overall_stats", {"campaignIds": ids, "startDate": "2026-01-01T00:00:00Z", "endDate": "2030-01-01T00:00:00Z"})
-    return (s or {}).get("overallStats") or {}
+    """(totals, per-day dict {"2026-11-29T00:00:00Z": {...}})."""
+    s = hr(key, "get_overall_stats", {"campaignIds": ids, "startDate": "2026-01-01T00:00:00Z", "endDate": "2030-01-01T00:00:00Z"}) or {}
+    return s.get("overallStats") or {}, s.get("byDayStats") or {}
+
+
+DAY_COLS = {"connectionsSent": "הזמנות", "connectionsAccepted": "אישרו", "messagesSent": "הודעות", "totalMessageReplies": "תשובות"}
+
+
+def daily_rows(by_day, today, days=14):
+    """Last N days up to today (HeyReach also returns empty future days), oldest first, Hebrew column names for the chart."""
+    keys = [k for k in sorted(by_day) if k[:10] <= today][-days:]
+    return [{"יום": k[:10], **{he: int(by_day[k].get(en) or 0) for en, he in DAY_COLS.items()}} for k in keys]
+
+
+def kpis(s, leads):
+    """Funnel numbers; rates computed here from counts (HeyReach's own rate fields have an unclear scale)."""
+    sent, acc, msg, rep = (int(s.get(k) or 0) for k in DAY_COLS)
+    pct = lambda a, b: f"{a / b:.0%}" if b else "–"
+    return {"leads": leads, "invites": sent, "accepted": acc, "accept_rate": pct(acc, sent), "messages": msg,
+            "replies": rep, "reply_rate": pct(rep, msg), "interested": int(s.get("autoTaggedInterested") or 0)}
 
 
 def sl_campaigns(key):
@@ -95,9 +113,10 @@ def reply_rows(items):
     out = []
     for c in items:
         p = c.get("correspondentProfile") or {}
-        out.append({"name": f"{p.get('firstName') or ''} {p.get('lastName') or ''}".strip(), "company": p.get("companyName") or "",
+        seen = c.get("read", c.get("seen"))
+        out.append({"new": "🔥" if seen is False else "", "name": f"{p.get('firstName') or ''} {p.get('lastName') or ''}".strip(), "company": p.get("companyName") or "",
                     "last_message": c.get("lastMessageText") or "", "at": (c.get("lastMessageAt") or "")[:16].replace("T", " "),
-                    "profile": p.get("profileUrl") or "", "seen": c.get("read", c.get("seen"))})
+                    "profile": p.get("profileUrl") or ""})
     return out
 
 

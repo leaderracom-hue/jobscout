@@ -3510,8 +3510,8 @@ def page_icp():
 def _bdr_data(hr_key, sl_key):
     from core import bdr
     hc = [bdr.card(c) for c in bdr.hr_campaigns(hr_key)] if hr_key else []
-    stats = bdr.hr_stats(hr_key, [c["id"] for c in hc]) if hc else {}
-    return hc, stats, (bdr.sl_campaigns(sl_key) if sl_key else [])
+    stats, by_day = bdr.hr_stats(hr_key, [c["id"] for c in hc]) if hc else ({}, {})
+    return hc, stats, by_day, (bdr.sl_campaigns(sl_key) if sl_key else [])
 
 
 def page_bdr():
@@ -3527,18 +3527,31 @@ def page_bdr():
         _bdr_data.clear()
         st.rerun()
     try:
-        hc, stats, slc = _bdr_data(hr_key, sl_key)
+        hc, stats, by_day, slc = _bdr_data(hr_key, sl_key)
     except Exception as e:
         st.error(f"הטעינה נכשלה: {_redact(e)[:200]}")
         return
 
     def campaigns():
-        if stats:
-            m = st.columns(4)
-            for col, (k, label) in zip(m, (("connectionsSent", "הזמנות נשלחו"), ("connectionsAccepted", "אישרו"),
-                                            ("messagesSent", "הודעות נשלחו"), ("totalMessageReplies", "תשובות"))):
-                col.metric(label, int(stats.get(k) or 0))
-        cards = [("hr", c) for c in hc] + [("sl", c) for c in slc]
+        if hc:
+            k = bdr.kpis(stats, sum(c["leads"] for c in hc))
+            st.caption("LinkedIn · HeyReach")
+            for col, (label, val) in zip(st.columns(6), (("לידים", k["leads"]), ("הזמנות", k["invites"]), (f"אישרו · {k['accept_rate']}", k["accepted"]),
+                                                         ("הודעות", k["messages"]), (f"תשובות · {k['reply_rate']}", k["replies"]), ("🔥 חמים", k["interested"]))):
+                col.metric(label, val)  # 🔥 = leads HeyReach auto-tagged as interested
+            rows = bdr.daily_rows(by_day, dt.datetime.now(IL).strftime("%Y-%m-%d"))
+            st.caption("14 הימים האחרונים")
+            if any(sum(v for c, v in r.items() if c != "יום") for r in rows):
+                st.bar_chart(pd.DataFrame(rows).set_index("יום"), stack=False, height=220)
+            else:
+                st.info("עדיין אין פעילות בימים האחרונים: הגרף יופיע אחרי ההזמנות הראשונות.")
+        if slc:
+            t = {f: sum(c[f] for c in slc) for f in ("leads", "sent_count", "open_count", "reply_count", "bounce_count")}
+            st.caption("אימייל · Smartlead")
+            for col, (label, val) in zip(st.columns(5), (("לידים", t["leads"]), ("נשלחו", t["sent_count"]), ("נפתחו", t["open_count"]),
+                                                         ("ענו", t["reply_count"]), ("חזרו", t["bounce_count"]))):
+                col.metric(label, val)
+        cards =[("hr", c) for c in hc] + [("sl", c) for c in slc]
         if not cards:
             st.info("אין קמפיינים ששמם מתחיל ב-BDR.")
         for i in range(0, len(cards), 3):
@@ -3581,10 +3594,86 @@ def page_bdr():
         if not rows:
             st.info("עדיין אין שיחות מהקמפיינים. תשובות במייל מופיעות בכרטיס Smartlead.")
             return
+        hot = sum(1 for r in rows if r["new"])
+        if hot:
+            st.success(f"🔥 {hot} תשובות חדשות שלא נקראו")
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"profile": st.column_config.LinkColumn("פרופיל")})
 
     _subview("bdr_view", {"camps": "קמפיינים", "leads": "לידים והנוסח", "replies": "תשובות"},
              {"camps": campaigns, "leads": leads, "replies": replies})
+
+
+def _comment_set(url, **rec):
+    def mut(s_):
+        c = s_.setdefault("comments", {})
+        c[url] = {**(c.get(url) or {}), **rec, "ts": dt.datetime.now(IL).isoformat(timespec="minutes")}
+    update_state(mut, "comment " + rec.get("status", ""))
+
+
+def _comment_draft(url, post, manual=False):
+    from core import comments as CM
+    try:
+        with st.spinner("כותב 3 גרסאות…"):
+            res, usd = _call(MODEL, CM.SYSTEM, CM.user_msg(post), CM.SCHEMA)
+    except Exception as e:
+        st.error(f"הכתיבה נכשלה: {_redact(e)[:200]}")
+        return
+    v = CM.clean(res)
+    extra = {"post": {k: post.get(k) for k in ("url", "title", "desc", "poster", "posted")}} if manual else {}
+    _comment_set(url, status="draft" if v else "skipped", drafts=v, skip_reason=res.get("skip_reason", "") if not v else "", **extra)
+    st.rerun()
+
+
+def page_comments():
+    """Assaf 29 Nov: comment drafts on LinkedIn posts, by the rules of the linkedin-comment-drafter skill.
+    Drafts only: he copies, opens the post and pastes. Nothing is posted from the app."""
+    from core import comments as CM
+    s, _ = load_state()
+    done = s.get("comments") or {}
+    posts = {p["url"]: p for p in (s.get("projects") or {}).values() if p.get("engagement") == "Buy intent" and CM.is_linkedin(p)}
+    posts.update({u: v["post"] for u, v in done.items() if v.get("post")})
+    with st.expander("➕ פוסט ידני (קישור + טקסט)"):
+        u = st.text_input("קישור לפוסט", key="cm-url").strip()
+        a = st.text_input("שם הכותב", key="cm-author").strip()
+        t = st.text_area("טקסט הפוסט", key="cm-text", height=140).strip()
+        if st.button("✍️ צור טיוטה (~$0.004)", key="cm-manual", disabled=not (u and t)):
+            _comment_draft(u, {"url": u, "title": t[:140], "desc": t[:6000], "poster": {"name": a}}, manual=True)
+    status = lambda url: (done.get(url) or {}).get("status", "pending")
+    tabs = {"pending": "ממתינים", "draft": "טיוטות", "posted": "פורסמו", "skipped": "דילגתי"}
+    n = collections.Counter(status(url) for url in posts)
+    v = st.segmented_control("cm_view", list(tabs), format_func=lambda k: f"{tabs[k]} ({n.get(k, 0)})", default="pending",
+                             key="cm_view", label_visibility="collapsed") or "pending"
+    rows = sorted((p for url, p in posts.items() if status(url) == v), key=lambda p: -(p.get("fit") or 0))
+    st.caption("הפרסום ידני: העתק ⧉, פתח את הפוסט, הדבק. " + ("פוסטים מ-Buy intent לפי ציון התאמה." if v == "pending" else ""))
+    if not rows:
+        st.info("אין פוסטים כאן." + (" הרץ חיפוש Buy intent בעמוד הפרויקטים, או הוסף פוסט ידני." if v == "pending" else ""))
+    for i, p in enumerate(rows[:30]):  # shortcut: first 30 by fit, add paging if the queue grows
+        url, rec, who = p["url"], done.get(p["url"]) or {}, p.get("poster") or {}
+        with st.container(border=True):
+            st.markdown(f"**{who.get('name') or 'לא ידוע'}** · {who.get('role') or ''}  \n{p.get('title') or ''}")
+            st.caption(" · ".join(x for x in (f"התאמה {p['fit']}" if p.get("fit") is not None else "", (p.get("posted") or "")[:10], rec.get("ts", "")) if x))
+            with st.expander("טקסט הפוסט"):
+                st.text((p.get("desc") or "")[:4000])
+            for d in (rec.get("drafts") or []) if v != "pending" else []:
+                st.markdown(f"**{d['template']}** · תגובה: {d['reaction']} · {d['why']}")
+                st.code(d["text"], language=None, wrap_lines=True)
+                if d.get("problems"):
+                    st.warning("בדוק לפני פרסום: " + ", ".join(d["problems"]))
+            if rec.get("skip_reason"):
+                st.caption("למה דילגתי: " + rec["skip_reason"])
+            b = st.columns(4)
+            b[0].link_button("פתח פוסט ↗", url, width="stretch")
+            if v in ("pending", "draft") and b[1].button("✍️ טיוטה" if v == "pending" else "🔄 טיוטה חדשה", key=f"cm-d-{i}", width="stretch"):
+                _comment_draft(url, p, manual=bool(rec.get("post")))
+            if v == "draft" and b[2].button("✅ פרסמתי", key=f"cm-p-{i}", width="stretch"):
+                _comment_set(url, status="posted")
+                st.rerun()
+            if v in ("pending", "draft") and b[3].button("דלג", key=f"cm-s-{i}", width="stretch"):
+                _comment_set(url, status="skipped")
+                st.rerun()
+            if v in ("posted", "skipped") and b[1].button("↩ החזר לטיוטות" if rec.get("drafts") else "↩ החזר לממתינים", key=f"cm-b-{i}", width="stretch"):
+                _comment_set(url, status="draft" if rec.get("drafts") else "pending")
+                st.rerun()
 
 
 PAGES = {
@@ -3596,6 +3685,7 @@ PAGES = {
     "companies": st.Page(page_companies_all, title="חברות", icon=":material/apartment:", url_path="companies"),
     "stats": st.Page(page_stats, title="סטטיסטיקה", icon=":material/insights:", url_path="stats"),
     "bdr": st.Page(page_bdr, title="LinkedIn BDR", icon=":material/handshake:", url_path="bdr"),
+    "comments": st.Page(page_comments, title="תגובות LinkedIn", icon=":material/forum:", url_path="comments"),
 }
 nav = st.navigation(list(PAGES.values()), position="sidebar")
 with st.sidebar:
