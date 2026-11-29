@@ -30,7 +30,7 @@ const HE = flag("he", entry.he || "");
 const LOC = flag("loc", "all");
 const DAYS = +flag("days", 7);
 const ROWS = +flag("rows", 30);
-const ROWS_DEFAULT = { linkedin: 70, alljobs: 40, jobmaster: 70, indeed: 70 }; // 19 Nov: JobMaster 40 -> 70 (79% of its 40+ jobs get sent) // Assaf 12 Nov: 70 per board; 18 Nov: AllJobs 40 (70 + full details never finished), JobMaster 40
+const ROWS_DEFAULT = { linkedin: 35, alljobs: 25, jobmaster: 35, indeed: 70 }; // 29 Nov (cost): 91% of pulled jobs were already known (35.6 found vs 3.2 new per keyword); newest-first, so the cut drops old rows // 19 Nov: JobMaster 40 -> 70 (79% of its 40+ jobs get sent) // Assaf 12 Nov: 70 per board; 18 Nov: AllJobs 40 (70 + full details never finished), JobMaster 40
 const R = b => (flag("rows", false) ? ROWS : ROWS_DEFAULT[b] || ROWS);
 const BOARDS_ASKED = String(flag("free", false) ? "drushim,careers" : flag("boards", "linkedin,drushim,alljobs,jobmaster,careers")).split(",").map(s => s.trim()).filter(Boolean);
 const BOARDS = BOARDS_ASKED.filter(b => !["drushim", "alljobs", "jobmaster", "drushimapify", "indeed"].includes(b) || String(flag("regions", "IL")).toUpperCase().includes("IL")) // Israeli boards only when Israel is selected
@@ -55,7 +55,7 @@ const half = Math.ceil(ROWS / 2);
 const ACTORS = {
   // LinkedIn's own keyword search URL (title + description, Israel geoId, exact hours) so results match what the site shows;
   // the old "titles" input searched job titles only and missed ~60% of what LinkedIn lists (11 Nov check: 12/30).
-  linkedin: { id: "bebity/linkedin-jobs-scraper", perItem: 0.0015, runs: () => REGIONS_SEL.filter(r => LI_GEO[r]).map(r => ({ startUrls: [{ url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(SEARCH)}&location=${encodeURIComponent(LI_GEO[r].location)}&geoId=${LI_GEO[r].geoId}&f_TPR=r${DAYS * 86400}${liFilters()}` }], maxRowsPerUrl: R("linkedin"), rows: R("linkedin") })) },
+  linkedin: { id: "bebity/linkedin-jobs-scraper", perItem: 0.0015, runs: () => REGIONS_SEL.filter(r => LI_GEO[r]).map(r => ({ startUrls: [{ url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(SEARCH)}&location=${encodeURIComponent(LI_GEO[r].location)}&geoId=${LI_GEO[r].geoId}&f_TPR=r${DAYS * 86400}&sortBy=DD${liFilters()}` }], maxRowsPerUrl: R("linkedin"), rows: R("linkedin") })) },
   indeed:   { id: "valig/indeed-jobs-scraper", perItem: 0.0001, start: 0.001, runs: () => [{ country: "il", title: SEARCH, limit: R("indeed"), datePosted: NEAR(DAYS) }] },
   drushimapify: { id: "blackfalcondata/drushim-scraper", perItem: 0.002, start: 0.01, runs: () => [{ query: SEARCH, maxResults: HE ? half : ROWS, maxPages: 3 }, ...(HE ? [{ query: HE, maxResults: half, maxPages: 3 }] : [])] },
   alljobs:  { id: "getascraper/alljobs-scraper", perItem: 0.0018, runs: () => [{ keywords: [SEARCH, HE].filter(Boolean), maxItems: R("alljobs"), postedWithinDays: DAYS, detailMode: "always" }] },

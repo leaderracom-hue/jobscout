@@ -50,6 +50,3 @@ def cv_languages(p):
     langs = (p or {}).get("languages_list")
     return list(langs) if langs else []
 
-
-def default_keywords(p):
-    return ", ".join((p or {}).get("default_search_words") or [])

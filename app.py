@@ -762,7 +762,7 @@ def start_batch(kws, hours, prefs=None):
 GROUPS = {
     "מוצר": ["מנהל מוצר", "product ai", "ai product owner", "technical product manager", "data product manager", "product operations", "product marketing"],
     "אוטומציה ושיווק": ["מנהל מוצר אוטומציות", "marketing automation", "אוטומציות שיווק", "מנהל פרויקט אוטומציות", "automation", "lifecycle marketing", "מנהל מערכות שיווק"],
-    "AI": ["ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions"],
+    "AI": ["ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions", "forward deployed specialist"],
     "CRM": ["crm product", "crm integration", "crm automation", "hubspot"],
     "פרסום וקמפיינים": ["campaign manager", "media buyer"],
     "הצלחת לקוח": ["customer success manager"],
@@ -779,7 +779,7 @@ TOP10 = ["מנהל מוצר אוטומציות", "marketing automation", "ai bui
          "gtm engineer", "product marketing", "ai automation"]
 NEW12 = ["מיישם פתרונות ai", "ai implementation", "ai solutions", "ai product owner", "technical product manager", "data product manager",
          "product operations", "crm product", "lifecycle marketing", "טרנספורמציה דיגיטלית", "מנהל חדשנות", "מנהל מערכות שיווק"]
-USD_PER_KW = 0.25  # measured 18 Nov: Apify ~$0.16 + Claude ~$0.09 per keyword
+USD_PER_KW = 0.12  # 29 Nov estimate after the row cut (was measured $0.195 Apify + $0.013 Claude over 45 runs); re-measure
 AGE = {"all": "הכל", "1": "יום", "3": "3 ימים", "7": "שבוע", "older": "מעל שבוע"}
 PHASE = {"queued": "ממתין", "pulling": "מושך משרות", "sources": "המקורות סיימו", "scoring": "מדרג", "done": "הסתיים", "error": "נכשל"}
 
@@ -1527,6 +1527,8 @@ def inbox_body():
 def _preset(keys):
     for i, (g, items) in enumerate(GROUPS.items()):
         st.session_state[f"kwg_{i}"] = [k for k in items if k in keys]
+    if not keys:
+        st.session_state.kw_free = ""  # "נקה" clears the extra words too
 
 
 def prefs_panel(s):
@@ -1611,7 +1613,7 @@ def page_search():
         n_sel = len(st.session_state[f"kwg_{i}"])
         with st.expander(f"{g} · {n_sel}/{len(items)}" if n_sel else f"{g} · {len(items)}", expanded=bool(n_sel)):
             picked += st.pills(g, items, format_func=lbl, selection_mode="multi", key=f"kwg_{i}", label_visibility="collapsed") or []
-    st.session_state.setdefault("kw_free", PF.default_keywords(profile()))  # default extra keywords come from the profile
+    st.session_state.setdefault("kw_free", "")  # Assaf 29 Nov: no hidden default words - each one costs a paid search
     free = st.text_input("מילים נוספות (מופרדות בפסיק)", key="kw_free", placeholder="למשל: revops, מנהל CRM")
     kws = list(dict.fromkeys(picked + [w.strip().lower() for w in free.split(",") if w.strip()]))
     with st.expander("תנאים ומקורות", icon=":material/tune:"):
@@ -2474,7 +2476,7 @@ def page_stats():
     st.markdown("##### לפי מקור")
     st.dataframe(pd.DataFrame(src_rows), hide_index=True, width="stretch",
                  column_config={"% 40+": PCT("% 40+"), "% נשלחו מ-40+": PCT("% נשלחו מ-40+"), "% מסך הנשלחות": PCT("% מסך הנשלחות")})
-    st.caption("עלות משוערת: כ-$0.25 לכל מילת חיפוש (Apify כ-$0.16 + Claude כ-$0.09).")
+    st.caption("עלות משוערת: כ-$0.12 לכל מילת חיפוש (בעיקר Apify; הדירוג ב-Claude כ-$0.01).")
 
 
 LEVELS = ["Basic", "Familiarity", "Intermediate", "Advanced", "Expert"]
