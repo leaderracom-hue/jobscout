@@ -3251,6 +3251,72 @@ def score_project(p):
     return {"fit": max(0, min(100, int(r["fit"]))), "kind": r["kind"], "why": r["why_he"]}
 
 
+
+def _li_search(*terms):
+    """Google search limited to LinkedIn: no scraping, no credits; Assaf picks the right profile himself."""
+    return "https://www.google.com/search?q=" + requests.utils.quote(" ".join(t for t in terms if t))
+
+
+def project_card(s, p):
+    """Assaf 29 Nov: the job card's look and actions for a project: score, title link, tags, why, details, action row, inline texts."""
+    from core import projects as PJ
+    po = p.get("poster") or {}
+    fit = p.get("fit")
+    k = "p:" + p["id"]
+    url = str(p.get("url") or "")
+    prof = str(po.get("profile") or "")
+    li = prof if prof.startswith("https://") and "linkedin.com/" in prof else ""
+    tags = f"<span class='tag'>מקור: {E(str(p.get('source') or ''))}</span>"
+    if p.get("eligibility") == "flag":
+        tags += '<span class="tag t-warn">לבדוק תושבות</span>'
+    for x in (p.get("engagement"), p.get("budget") or "תקציב לא צוין"):
+        if x:
+            tags += f"<span class='tag'><bdi>{E(str(x))}</bdi></span>"
+    if p.get("kind"):
+        tags += f"<span class='tag t-kw'>{E(str(p['kind']))}</span>"
+    det = [E(str(p.get("desc") or ""))[:1500].replace(chr(10), "<br>")]
+    if po.get("name"):
+        det.insert(0, f"<b>מפרסם:</b> <bdi>{E(str(po['name']))}</bdi>" + (f" · {E(str(po.get('role') or ''))}" if po.get("role") else ""))
+    with st.container(border=True):
+        c1, c2 = st.columns([0.9, 10], vertical_alignment="top")
+        c1.markdown(f'<div class="fit {fit_cls(fit)}" title="דירוג">{PJ.rank(p)}<small>{"התאמה " + str(fit) if fit is not None else "לא דורג"}</small></div>', unsafe_allow_html=True)
+        c2.markdown(
+            f'<div class="jt"><a href="{E(url if url.startswith("https://") else "#")}" target="_blank" rel="noopener"><bdi>{E(str(p.get("title") or ""))}</bdi></a></div>'
+            f'<div class="sub"><bdi>{E(str(p.get("company") or "חברה: לא נמצא"))}</bdi> · <bdi>{E(str(p.get("location") or "—"))}</bdi> · {E(str(p.get("posted") or "")[:10])}</div>'
+            f'<div class="tags">{tags}</div>'
+            + (f'<div class="sub" style="margin-top:6px">{E(str(p["why"]))}</div>' if p.get("why") else "")
+            + f'<details class="why"><summary>פרטים</summary>{"<br>".join(det)}</details>', unsafe_allow_html=True)
+        with c2.container(horizontal=True, vertical_alignment="center"):
+            if url.startswith("https://"):
+                st.link_button("פתח את הפרויקט", url, type="primary", icon=":material/open_in_new:")
+            # publisher LinkedIn: the real profile when the source gives it, else a Google search on LinkedIn (advisor 29 Nov)
+            if li:
+                st.link_button("לינקדאין של המפרסם", li, icon=":material/person:")
+            elif po.get("name"):
+                st.link_button("חפש את המפרסם בלינקדאין", _li_search("site:linkedin.com/in", f'"{po["name"]}"', p.get("company") or ""), icon=":material/person_search:")
+            elif p.get("company"):
+                st.link_button("החברה בלינקדאין", _li_search("site:linkedin.com/company", f'"{p["company"]}"'), icon=":material/domain:")
+            if prof.startswith("https://") and not li:
+                st.link_button("פרופיל במקור", prof, icon=":material/account_circle:")
+            for kind_, lbl_, ic_ in (("cover", "מכתב מקדים", ":material/mail:"), ("note", "הערה אישית", ":material/chat:")):
+                if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
+                    cur = st.session_state.get("card_panel")
+                    st.session_state.card_panel = None if cur == (k, kind_) else (k, kind_)
+                    st.rerun()
+            st.space("stretch")
+            for sk, lbl in [(x, v) for x, v in PJ.STATUSES.items() if x != (p.get("status") or "new")]:
+                if st.button("↩ " + lbl if sk == "new" else lbl, key=f"pst-{sk}-{p['id']}", type="tertiary"):
+                    update_state(lambda s_, i=p["id"], sk=sk: s_.get("projects", {}).get(i, {}).update(status=sk), "project status")
+                    st.rerun()
+        panel = st.session_state.get("card_panel")
+        if panel and panel[0] == k:
+            with c2.container(border=True):
+                _gen_panel({**p, "key": k}, panel[1])
+        with c2.expander("👤 איש קשר: מקבלי החלטות ומייל"):
+            st.caption("שלושה ערוצים: הודעה בלינקדאין (כפתור למעלה), תגובה בפוסט המקורי, או מייל. חיפוש המייל בתשלום רץ רק בלחיצה, ושום דבר לא נשלח אוטומטית.")
+            if st.toggle("פתח (חיפוש מייל בתשלום רק בלחיצה)", key=f"popen-{p['id']}"):
+                outreach_panel(s, k, {**p, "poster": po.get("name") or "", "key": k})
+
 def page_projects(tab="proj"):
     try:
         _page_projects(tab)
@@ -3367,11 +3433,17 @@ def _page_projects(tab):
     if not projects:
         st.info("עדיין אין תוצאות. סמן מקורות ולחץ על 'חפש עכשיו'.")
         return
-    f1, f3 = st.columns(2)
-    min_fit = f1.slider("ציון התאמה מינימלי (לא מדורגים תמיד מוצגים)", 0, 100, 0, 5, key=f"pfit-{tab}")
-    hide_flag = f3.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
+    # Assaf 29 Nov: same filter row as the job search: text search, score, sort; residency toggle kept
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        q = st.text_input("חיפוש", placeholder="חיפוש חברה, כותרת או מפרסם", key=f"pq-{tab}", label_visibility="collapsed", icon=":material/search:", width="stretch")
+        min_fit = st.selectbox("ציון", [0, 60, 70, 80], format_func=lambda v: "כל הציונים" if not v else f"ציון {v}+", key=f"pfit-{tab}", label_visibility="collapsed", width=150)
+        psort = st.selectbox("מיון", ["rank", "new", "company", "source"], key=f"psort-{tab}", label_visibility="collapsed", width=160,
+                             format_func={"rank": "מיון: דירוג", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get)
+        hide_flag = st.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
+    ql = (q or "").strip().lower()
     shown = [p for p in projects if (p.get("fit") is None or p["fit"] >= min_fit)
-             and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") not in ("not_a_project", "full_time")]
+             and not (hide_flag and p.get("eligibility") == "flag") and p.get("kind") not in ("not_a_project", "full_time")
+             and (not ql or ql in " ".join(str(x or "") for x in (p.get("title"), p.get("company"), (p.get("poster") or {}).get("name"))).lower())]
     stat_n = collections.Counter(p.get("status") or "new" for p in shown)
     stat = st.pills("סטטוס", list(PJ.STATUSES), default="new", key=f"pstat-{tab}",
                     format_func=lambda k: f"{PJ.STATUSES[k]} ({stat_n.get(k, 0)})") or "new"
@@ -3381,6 +3453,10 @@ def _page_projects(tab):
                     format_func=lambda k: f"{k} ({src_n[k]})")
     view = [p for p in shown if not srcs or p.get("source") in srcs]
     view.sort(key=lambda p: (PJ.rank(p), str(p.get("posted"))), reverse=True)
+    if psort == "new":
+        view.sort(key=lambda p: str(p.get("posted") or ""), reverse=True)
+    elif psort in ("company", "source"):
+        view.sort(key=lambda p: str(p.get(psort) or "~").lower())  # stable: rank order kept inside each group
     df = pd.DataFrame(PJ.rows(view), columns=PJ.COLUMNS)
     buf = io.BytesIO()
     df.to_excel(buf, index=False)
@@ -3390,32 +3466,7 @@ def _page_projects(tab):
     e2.download_button("⬇ Excel", buf.getvalue(), f"{name}.xlsx", width="stretch", key=f"pxls-{tab}")
     st.caption(f"{len(view)} מוצגים מתוך {len(projects)}")
     for p in view[:80]:
-        po = p.get("poster") or {}
-        fit = p.get("fit")
-        with st.container(border=True):
-            c1, c2 = st.columns([1, 8])
-            c1.markdown(f'<div class="fit {fit_cls(fit)}">{PJ.rank(p)}<small>דירוג</small></div>', unsafe_allow_html=True)
-            c2.text(p.get("title") or "")  # scraped text: plain text, so no markdown links or remote images
-            c2.text(f"{p.get('company') or 'חברה: לא נמצא'} · {p.get('source') or ''} · {str(p.get('posted'))[:10]} · {p.get('budget') or 'תקציב לא צוין'}"
-                    + f" · התאמה {fit if fit is not None else 'לא דורג (נחשב 40)'}"
-                    + (" · ⚠ לבדוק תושבות" if p.get("eligibility") == "flag" else ""))
-            if p.get("why"):
-                c2.text(p["why"])
-            c2.text(str(p.get("desc") or "")[:280])
-            if str(p.get("url") or "").startswith("https://"):
-                c2.link_button("פתח את הפרויקט ↗", p["url"])
-            if po.get("name"):
-                c2.caption(f"מפרסם: {po['name']}")
-                if str(po.get("profile") or "").startswith("https://"):
-                    c2.link_button("פרופיל המפרסם ↗", po["profile"])
-            bs = c2.columns(3)
-            for col, (k, lbl) in zip(bs, [(k, v) for k, v in PJ.STATUSES.items() if k != (p.get("status") or "new")]):
-                if col.button("↩ " + lbl if k == "new" else lbl, key=f"pst-{k}-{p['id']}", width="stretch"):
-                    update_state(lambda s_, i=p["id"], k=k: s_.get("projects", {}).get(i, {}).update(status=k), "project status")
-                    st.rerun()
-            with c2.expander("👤 מקבלי החלטות ומייל"):
-                if st.toggle("פתח (חיפוש מייל בתשלום רק בלחיצה)", key=f"popen-{p['id']}"):
-                    outreach_panel(s, "p:" + p["id"], {**p, "poster": po.get("name") or "", "key": "p:" + p["id"]})
+        project_card(s, p)
 
 
 def page_icp():
