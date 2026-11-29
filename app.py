@@ -762,7 +762,7 @@ def start_batch(kws, hours, prefs=None):
 GROUPS = {
     "מוצר": ["מנהל מוצר", "product ai", "ai product owner", "technical product manager", "data product manager", "product operations", "product marketing"],
     "אוטומציה ושיווק": ["מנהל מוצר אוטומציות", "marketing automation", "אוטומציות שיווק", "מנהל פרויקט אוטומציות", "automation", "lifecycle marketing", "מנהל מערכות שיווק"],
-    "AI": ["ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions", "forward deployed specialist"],
+    "AI": ["ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions", "forward deployed specialist", "forward deployed engineer"],
     "CRM": ["crm product", "crm integration", "crm automation", "hubspot"],
     "פרסום וקמפיינים": ["campaign manager", "media buyer"],
     "הצלחת לקוח": ["customer success manager"],
@@ -1620,8 +1620,7 @@ def page_search():
     st.session_state.setdefault("kw_free", "")  # Assaf 29 Nov: no hidden default words - each one costs a paid search
     free = st.text_input("מילים נוספות (מופרדות בפסיק)", key="kw_free", placeholder="למשל: revops, מנהל CRM")
     kws = list(dict.fromkeys(picked + [w.strip().lower() for w in free.split(",") if w.strip()]))
-    with st.expander("תנאים ומקורות", icon=":material/tune:"):
-        prefs = prefs_panel(s)
+    prefs = prefs_panel(s)  # Assaf 29 Nov: sources, job type and Europe always visible, not folded
 
     used = runs_today(s)
     pending = sum(1 for i in SH["batches"].values() if not i["done"] for v in i["kw"].values() if v.get("phase") not in ("done", "error"))
