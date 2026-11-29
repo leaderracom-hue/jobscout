@@ -1387,7 +1387,7 @@ def inbox_body():
     with st.container(horizontal=True, vertical_alignment="bottom"):
         q = st.text_input("חיפוש חברה או תפקיד", placeholder="חיפוש חברה או תפקיד", key="f_q", label_visibility="collapsed", icon=":material/search:", width="stretch")
         f_min = st.selectbox("ציון", [0, 60, 70, 80], format_func=lambda v: "כל הציונים" if not v else f"ציון {v}+", key="f_min", label_visibility="collapsed", width=150)
-        sort = st.selectbox("מיון", ["fit", "new", "company"], format_func={"fit": "מיון: התאמה", "new": "מיון: הכי חדש", "company": "מיון: חברה"}.get,
+        sort = st.selectbox("מיון", ["fit", "new", "company", "source"], format_func={"fit": "מיון: התאמה", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get,
                             key="sort", label_visibility="collapsed", width=160)
         with st.popover(f"סינון ({n_more})" if n_more else "סינון", icon=":material/filter_list:"):
             f_kw = st.multiselect("מילת חיפוש", kw_opts, format_func=lbl, placeholder="כל המילים", key="f_kw")
@@ -1447,7 +1447,8 @@ def inbox_body():
         lim = lambda j: 0 if j.get("dayOnly") else 1
         shown = [j for j in shown if ((age_h(j) > 7 * 24 + lim(j)) if age == "older" else (age_h(j) <= int(age) * 24 + lim(j)))]
     shown = sorted(shown, key={"fit": lambda j: (-(j.get("fit") if j.get("fit") is not None else -1), age_h(j)),
-                               "new": age_h, "company": lambda j: str(j.get("company") or "")}[sort])
+                               "new": age_h, "company": lambda j: str(j.get("company") or ""),
+                               "source": lambda j: (BOARD.get((j.get("boards") or ["~"])[0], "~"), -(j.get("fit") or 0))}[sort])
 
     if not shown:
         with st.container(border=True, horizontal_alignment="center"):
