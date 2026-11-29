@@ -1394,5 +1394,49 @@
    "מרכז רפואי",
    "מרפאה"
   ]
+ },
+ "forward deployed engineer": {
+  "en": "Forward deployed",
+  "he": "Forward deployed",
+  "include": [
+   "forward deployed",
+   "solutions engineer",
+   "implementation",
+   "customer engineer",
+   "deployment"
+  ],
+  "allowDev": true,
+  "cv": {
+   "en": [
+    "Assaf-AI-Builder-PM.pdf",
+    "Assaf-AI-Builder-Research-Data-EN.pdf"
+   ],
+   "he": [
+    "Assaf-AI-Builder-PM-HE.pdf",
+    "Assaf-AI-Builder-Research-Data-HE.pdf"
+   ]
+  }
+ },
+ "forward deployed specialist": {
+  "en": "Forward deployed",
+  "he": "Forward deployed",
+  "include": [
+   "forward deployed",
+   "solutions engineer",
+   "implementation",
+   "customer engineer",
+   "deployment"
+  ],
+  "allowDev": true,
+  "cv": {
+   "en": [
+    "Assaf-AI-Builder-PM.pdf",
+    "Assaf-AI-Builder-Research-Data-EN.pdf"
+   ],
+   "he": [
+    "Assaf-AI-Builder-PM-HE.pdf",
+    "Assaf-AI-Builder-Research-Data-HE.pdf"
+   ]
+  }
  }
 }
