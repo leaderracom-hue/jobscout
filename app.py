@@ -1054,7 +1054,7 @@ def fit_cls(fit):
     return "f-na" if fit is None else "f-hi" if fit >= 80 else "f-mid" if fit >= 60 else "f-lo"
 
 
-CARD_MENU = {"force": "החזר לתיבה למרות הציון", "tailor": "התאם קורות חיים", "cover": "מכתב מקדים", "note": "הערה אישית", "ask": "שאל את Claude על המשרה",
+CARD_MENU = {"force": "החזר לתיבה למרות הציון", "ask": "שאל את Claude על המשרה",
              "contact": "מצא איש קשר", "follow": "עקוב אחרי החברה", "block": "חסום את החברה", "sent_block": "שלחתי + חסום את החברה",
              "removed_block": "הסר + חסום את החברה"}
 
@@ -1064,13 +1064,10 @@ def _card_menu_pick(k, j, choice):
     if choice == "force":
         force_back([k])
         st.rerun()
-    elif choice == "tailor":
-        st.session_state.tailor_job = k
-        st.switch_page(PAGES["tailor"])
     elif choice == "contact":
         st.session_state.outreach_job = k
         st.switch_page(PAGES["outreach"])
-    elif choice in ("ask", "cover", "note"):
+    elif choice in ("ask", "cover", "note", "tailor"):
         cur = st.session_state.get("card_panel")
         st.session_state.card_panel = None if cur == (k, choice) else (k, choice)
         st.rerun()
@@ -1155,6 +1152,10 @@ def card(j, new=False):
             if st.button("הסר", key=f"x-{k}", icon=":material/close:", type="tertiary"):
                 mark_many([k], "removed")
                 st.rerun()
+            for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
+                                     ("note", "הערה אישית", ":material/chat:")):  # Assaf 29 Nov: on the card, opened in place
+                if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
+                    _card_menu_pick(k, j, kind_)
             st.space("stretch")
             low = fit is not None and fit < MIN_FIT and not j.get("forced")
             opts = [x for x in CARD_MENU if x != "force" or low]
@@ -1165,6 +1166,9 @@ def card(j, new=False):
         if panel and panel[0] == k and panel[1] in ("cover", "note"):
             with c2.container(border=True):
                 _gen_panel(j, panel[1])
+        if panel and panel[0] == k and panel[1] == "tailor":
+            with c2.container(border=True):
+                tailor_flow(load_state()[0], k)
     if panel and panel[0] == k and panel[1] == "ask":
         ask_panel(j)
 
@@ -1179,11 +1183,11 @@ def _gen_text(j, kind):
     he = j.get("lang") == "he"
     client = anthropic.Anthropic(api_key=secret("ANTHROPIC_API_KEY"), max_retries=3)
     if kind == "cover":
-        ask = (f"Write a cover letter of about 100 words in {'Hebrew' if he else 'English'} for the role below. Open with why this role, then one or two concrete "
+        ask = (f"Write a cover letter of 150-200 words (never more than 200) in {'Hebrew' if he else 'English'} for the role below. Open with why this role, then one or two concrete "
                "matches between his experience and the job, then a short close. ")
     else:
-        ask = ("Write a short personal note (max 280 characters) in " + ("Hebrew" if he else "English") + " to send to the person who posted this role "
-               "(LinkedIn connection note or a first message). Say he saw the role and one concrete reason it fits. ")
+        ask = ("Write a personal note of 50-100 words in " + ("Hebrew" if he else "English") + " to send to the person who posted this role "
+               "(a first message). Say he saw the role and give one or two concrete reasons it fits. ")
     r = client.messages.create(model=MODEL, max_tokens=8000, messages=[{"role": "user", "content": (
         f"Role: {j.get('title')} at {j.get('company')} ({j.get('location')})\nJob text: {(j.get('desc') or j.get('why') or '')[:2200]}\n\n" + ask + GEN_RULES.replace("{PERSONA}", PF.persona(profile())) +
         " Return only the text.")}])
@@ -1191,7 +1195,7 @@ def _gen_text(j, kind):
     t = "".join(b.text for b in r.content if b.type == "text").strip()
     if not t:  # the model spent the whole budget before writing: say so, never show an empty box
         raise RuntimeError(f"Claude לא החזיר טקסט ({r.stop_reason}). נסה שוב")
-    return t[:290] if kind == "note" else t
+    return t
 
 
 def _cover_pdf(text, rtl):
@@ -1266,7 +1270,7 @@ def _gen_panel(j, kind):
     k = j["key"]
     G = st.session_state.setdefault("gen", {})
     gk = f"{k}|{kind}"
-    title = "מכתב מקדים (כ-100 מילים)" if kind == "cover" else "הערה אישית (עד 300 תווים)"
+    title = "מכתב מקדים (עד 200 מילים)" if kind == "cover" else "הערה אישית (50-100 מילים)"
     st.markdown(f"**{title}**")
     if not j.get("desc"):
         st.caption("תיאור המשרה המלא לא נשמר. הטקסט יתבסס על הכותרת ועל הסיבות לציון.")
@@ -1280,7 +1284,7 @@ def _gen_panel(j, kind):
     if G.get(gk):
         if not str(st.session_state.get(f"gt-{gk}") or "").strip():  # Streamlit drops widget state while the popover is closed
             st.session_state[f"gt-{gk}"] = G[gk]
-        st.text_area("טקסט", height=200 if kind == "cover" else 100, key=f"gt-{gk}", label_visibility="collapsed")
+        st.text_area("טקסט", height=260 if kind == "cover" else 150, key=f"gt-{gk}", label_visibility="collapsed")
         txt = st.session_state.get(f"gt-{gk}") or G[gk]
         st.caption("ערוך כאן, ואז סמן והעתק. הטקסט לא נשלח לשום מקום.")
         if kind == "cover":
@@ -2711,6 +2715,11 @@ def page_tailor():
     pre = st.session_state.get("tailor_job")
     k = st.selectbox("משרה", keys, index=keys.index(pre) if pre in keys else 0,
                      format_func=lambda x: f"{s['jobs'][x].get('fit', '—')} · {s['jobs'][x].get('title')} · {s['jobs'][x].get('company')}", key="tailor_pick")
+    tailor_flow(s, k)
+
+
+def tailor_flow(s, k):
+    """Scan, gap analysis, skills, tailored version and downloads for one job; used by the tailor page and in place on a job card."""
     j = s["jobs"][k]
     lang = j.get("lang", "en")
     files = cv_files(lang) or cv_files("en")
