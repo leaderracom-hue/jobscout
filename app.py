@@ -1466,7 +1466,7 @@ def inbox_body():
                 st.markdown("**כל המשרות טופלו**")
                 st.caption("הרץ חיפוש חדש כדי למלא את התיבה.")
                 if st.button("חיפוש חדש", type="primary", icon=":material/search:", key="empty_search"):
-                    st.switch_page(PAGES["search"])
+                    _go_jobs("search")
             else:
                 st.markdown("**אין משרות שמתאימות לסינון**")
                 st.caption(f"{len(opn)} משרות פתוחות מוסתרות בגלל הסינון הנוכחי.")
@@ -1605,7 +1605,7 @@ def page_search():
                 c1, c2 = st.columns(2)
                 if c1.button("לתיבת המשרות ←", key="go_inbox", type="primary", width="stretch"):
                     st.session_state.only_new = True
-                    st.switch_page(PAGES["inbox"])
+                    _go_jobs("open")
                 if c2.button("סגור", key="close_batch", width="stretch"):
                     st.session_state.pop("batch", None)
                     if b in SH["batches"]:
@@ -1757,7 +1757,7 @@ def page_history():
             if b_.button("פתח", key=f"h-{g}", width="stretch", disabled=not open_n,
                          help=None if keys else "רשימת המשרות של חיפוש נשמרת 72 שעות"):
                 st.session_state.hist = {"keys": keys, "label": label}
-                st.switch_page(PAGES["inbox"])
+                _go_jobs("open")
             if d_.button("✨ שאל את Claude", key=f"sask-{g}", width="stretch", disabled=not keys,
                          help=None if keys else "רשימת המשרות של חיפוש נשמרת 72 שעות"):
                 st.session_state.ask_search_open = None if st.session_state.get("ask_search_open") == g else g
@@ -1766,7 +1766,7 @@ def page_history():
                 _preset(kws_g)
                 st.session_state.kw_free = ", ".join(k for k in kws_g if k not in KEYWORDS)
                 st.session_state.win = hours if hours in WINDOWS else 0
-                st.switch_page(PAGES["search"])
+                _go_jobs("search")
         if st.session_state.get("ask_search_open") == g:
             search_ask_panel(g, keys, label, s)
 
@@ -3088,7 +3088,7 @@ def page_focus():
             st.markdown("**סיימת את כל המשרות הפתוחות**")
             st.caption(f"{sent_today(s)} הגשות היום.")
             if st.button("חיפוש חדש", type="primary", icon=":material/search:", key="focus_search"):
-                st.switch_page(PAGES["search"])
+                _go_jobs("search")
         return
     st.progress(min(1.0, sent_today(s) / max(1, total)), text=f"משרה 1 מתוך {len(q)} שנשארו · נשלחו היום {sent_today(s)}")
     j = q[0]
@@ -3193,20 +3193,21 @@ def saved_searches_bar(s, kws, win):
 state, _ = load_state()
 def _subview(key, options, pages):
     """26 Nov redesign (10 pages -> 6): one page, several views on a segmented control; only the chosen view runs."""
+    if f"_go_{key}" in st.session_state:  # set by _go_jobs before the rerun, so the widget is not yet drawn
+        st.session_state[key] = st.session_state.pop(f"_go_{key}")
     v = st.segmented_control(key, list(options), format_func=options.get, default=list(options)[0], key=key, label_visibility="collapsed") or list(options)[0]
     pages[v]()
 
 
+def _go_jobs(view):
+    """Open a view of the jobs page (search lives there since 30 Nov)."""
+    st.session_state["_go_jobs_view"] = view
+    st.switch_page(PAGES["inbox"])
+
+
 def page_jobs():
-    _subview("jobs_view", {"open": "פתוחות", "focus": "מצב מיקוד", "low": "מתחת לסף", "archive": "ארכיון"},
-             {"open": page_inbox, "focus": page_focus, "low": page_low, "archive": page_archive})
-
-
-def page_search_all():
-    """Assaf 28 Nov: one search page, 4 tabs. Paid tabs show the exact Apify cost before every run."""
-    _subview("search_tab", {"jobs": "💼 חיפוש משרות", "proj": "🧩 חיפוש פרויקטים", "buy": "🎯 Buy intent", "icp": "👥 אנשים לפי ICP"},
-             {"jobs": lambda: _subview("search_view", {"new": "חיפוש חדש", "history": "היסטוריה"}, {"new": page_search, "history": page_history}),
-              "proj": lambda: page_projects("proj"), "buy": lambda: page_projects("buy"), "icp": page_icp})
+    _subview("jobs_view", {"open": "פתוחות", "focus": "מצב מיקוד", "low": "מתחת לסף", "archive": "ארכיון", "search": "🔍 חיפוש חדש", "history": "היסטוריית חיפושים"},
+             {"open": page_inbox, "focus": page_focus, "low": page_low, "archive": page_archive, "search": page_search, "history": page_history})
 
 
 def apify_left():
@@ -3489,7 +3490,7 @@ def _page_projects(tab):
         if scored:
             update_state(m, "projects scored")
             st.rerun()
-    st.page_link(PAGES["projects"], label=f"הצג את התוצאות ({len(projects)}) בעמוד הפרויקטים", icon=":material/arrow_back:")  # Assaf 29 Nov: results on their own page, like jobs
+    st.caption(f"{len(projects)} תוצאות שמורות. לצפייה עבור ללשונית 'תוצאות' למעלה.")
 
 
 def page_icp():
@@ -3672,16 +3673,19 @@ def page_bdr():
 
 PAGES = {
     "inbox": st.Page(page_jobs, title="משרות", icon=":material/inbox:", url_path="jobs", default=True),
-    "projects": st.Page(lambda: _subview("proj_view", {"proj": "🧩 פרויקטים", "buy": "🎯 Buy intent"},
-                                         {"proj": lambda: project_results("proj"), "buy": lambda: project_results("buy")}),
+    "projects": st.Page(lambda: _subview("proj_view", {"res": "תוצאות", "search": "🔍 חיפוש חדש"},
+                                         {"res": lambda: project_results("proj"), "search": lambda: page_projects("proj")}),
                         title="פרויקטים", icon=":material/work_history:", url_path="projects"),
-    "search": st.Page(page_search_all, title="חיפוש", icon=":material/search:", url_path="search"),
+    "buy": st.Page(lambda: _subview("buy_view", {"res": "תוצאות", "search": "🔍 חיפוש חדש"},
+                                    {"res": lambda: project_results("buy"), "search": lambda: page_projects("buy")}),
+                   title="כוונת רכישה", icon=":material/target:", url_path="buy-intent"),
+    "icp": st.Page(page_icp, title="חיפוש אנשים לפי ICP", icon=":material/groups:", url_path="icp"),
+    "bdr": st.Page(page_bdr, title="SDR בלינקדאין", icon=":material/handshake:", url_path="bdr"),
     "tracker": st.Page(page_tracker, title="הגשות", icon=":material/view_kanban:", url_path="applications"),
     "tailor": st.Page(page_tailor, title="קורות חיים", icon=":material/edit_document:", url_path="tailor"),
     "outreach": st.Page(page_outreach, title="פנייה ישירה", icon=":material/forward_to_inbox:", url_path="outreach"),
     "companies": st.Page(page_companies_all, title="חברות", icon=":material/apartment:", url_path="companies"),
     "stats": st.Page(page_stats, title="סטטיסטיקה", icon=":material/insights:", url_path="stats"),
-    "bdr": st.Page(page_bdr, title="LinkedIn BDR", icon=":material/handshake:", url_path="bdr"),
 }
 nav = st.navigation(list(PAGES.values()), position="sidebar")
 with st.sidebar:
