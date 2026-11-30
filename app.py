@@ -2752,9 +2752,20 @@ def tailor_flow(s, k, coll="jobs", j=None):
                 st.dataframe(pd.DataFrame([{"קורות חיים": x["cv_file"].replace(".pdf", ""), "התאמה": x["match"], "רמת התאמה נדרשת": SCAN_LEVEL_HE.get(x["level"], x["level"]),
                                             "למה": x["reason"]} for x in scan["ranking"]]), hide_index=True, width="stretch",
                              column_config={"התאמה": st.column_config.ProgressColumn("התאמה", min_value=0, max_value=100, format="%d")})
-            if st.button("↻ סרוק מחדש", key=f"rescan_btn_{k}"):
+            # Assaf 30 Nov: the post's key requirements beside the scan, and one click to a tailored CV
+            ic = {"met": "✓", "partial": "~", "missing": "✗", "unknown": "?"}
+            reqs = [q for q in (j.get("reqs") or []) if q.get("requirement")][:12]
+            if reqs:
+                st.markdown("**מילות מפתח מהמשרה:** " + " ".join(
+                    f"<span class='tag {'t-ok' if q.get('status') == 'met' else 't-warn'}'>{ic.get(q.get('status'), '')} <bdi>{E(str(q['requirement'])[:60])}</bdi></span>"
+                    for q in reqs), unsafe_allow_html=True)
+            r1, r2 = st.columns(2)
+            if r1.button("↻ סרוק מחדש", key=f"rescan_btn_{k}", width="stretch"):
                 st.session_state[f"rescan_{k}"] = True
                 st.rerun()
+            if r2.button("⚡ צור קו״ח מותאם למשרה", key=f"quick_{k}", type="primary", width="stretch",
+                         help="ניתוח פערים ואז גרסה מותאמת בלחיצה אחת, מהקו״ח שנבחר למטה. מיומנויות שלא אישרת לא נוספות. כ-$0.15–0.30"):
+                st.session_state[f"auto_{k}"] = True
     st.session_state.setdefault(f"tailor_cv_{k}", j["cv"] if j.get("cv") in files else files[0])
     base = st.selectbox("קורות החיים המקוריים", files, key=f"tailor_cv_{k}")
 
@@ -2771,7 +2782,8 @@ def tailor_flow(s, k, coll="jobs", j=None):
     S = st.session_state.setdefault("tailor", {}).setdefault(f"{k}|{base}", {})
 
     st.markdown("##### 1 · ניתוח פערים")
-    if st.button("🔍 נתח את קורות החיים מול המשרה", type="primary", key="t_an"):
+    auto = st.session_state.get(f"auto_{k}")
+    if st.button("🔍 נתח את קורות החיים מול המשרה", type="primary", key="t_an") or (auto and not S.get("an")):
         with st.spinner("Claude מנתח… (כחצי דקה)"):
             try:
                 S["an"] = _tailor_call(_job_block(j) + "\n\nORIGINAL CV:\n" + orig + "\n\nAnalyse this CV against this job for the candidate (answer texts in Hebrew, "
@@ -2785,6 +2797,7 @@ def tailor_flow(s, k, coll="jobs", j=None):
                 st.info(f"הניתוח נכשל: {_redact(e)[:200]}", icon="⚠️")
     an = S.get("an")
     if not an:
+        st.session_state.pop(f"auto_{k}", None)  # analysis failed: do not leave a pending one-click run
         st.caption("כ-$0.05–0.10 לניתוח. המקור לא משתנה.")
         return
     kws = [x["keyword"] for x in an["ats_keywords"]]
@@ -2817,7 +2830,7 @@ def tailor_flow(s, k, coll="jobs", j=None):
     confirmed = {sk: lv for sk, lv in {**saved, **levels}.items() if lv in LEVELS}
 
     st.markdown("##### 3 · גרסה מותאמת")
-    if st.button("✍️ צור גרסה מותאמת", type="primary", key="t_gen"):
+    if st.button("✍️ צור גרסה מותאמת", type="primary", key="t_gen") or st.session_state.pop(f"auto_{k}", False):
         if levels:
             new_saved = {**saved, **{sk: lv for sk, lv in levels.items() if lv in LEVELS}}
             if new_saved != saved:
