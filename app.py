@@ -1195,6 +1195,9 @@ def _gen_text(j, kind):
     if kind == "cover":
         ask = (f"Write a cover letter of 150-200 words (never more than 200) in {'Hebrew' if he else 'English'} for the role below. Open with why this role, then one or two concrete "
                "matches between his experience and the job, then a short close. ")
+    elif kind == "reply":  # Assaf 30 Nov: a public reply under a community / LinkedIn post, the fastest way to reach the poster
+        ask = ("Write a reply of 2-3 short sentences (under 60 words) in " + ("Hebrew" if he else "English") + " to post under this request. "
+               "Show he understood the exact need, name one concrete way he would do it, and invite a DM. No sales tone, no price. ")
     else:
         ask = ("Write a personal note of 50-100 words in " + ("Hebrew" if he else "English") + " to send to the person who posted this role "
                "(a first message). Say he saw the role and give one or two concrete reasons it fits. ")
@@ -1280,7 +1283,7 @@ def _gen_panel(j, kind):
     k = j["key"]
     G = st.session_state.setdefault("gen", {})
     gk = f"{k}|{kind}"
-    title = "מכתב מקדים (עד 200 מילים)" if kind == "cover" else "הערה אישית (50-100 מילים)"
+    title = {"cover": "מכתב מקדים (עד 200 מילים)", "reply": "תגובה מוכנה לפוסט (2-3 משפטים)"}.get(kind, "הערה אישית (50-100 מילים)")
     st.markdown(f"**{title}**")
     if not j.get("desc"):
         st.caption("תיאור המשרה המלא לא נשמר. הטקסט יתבסס על הכותרת ועל הסיבות לציון.")
@@ -1294,7 +1297,7 @@ def _gen_panel(j, kind):
     if G.get(gk):
         if not str(st.session_state.get(f"gt-{gk}") or "").strip():  # Streamlit drops widget state while the popover is closed
             st.session_state[f"gt-{gk}"] = G[gk]
-        st.text_area("טקסט", height=260 if kind == "cover" else 150, key=f"gt-{gk}", label_visibility="collapsed")
+        st.text_area("טקסט", height=260 if kind == "cover" else 110 if kind == "reply" else 150, key=f"gt-{gk}", label_visibility="collapsed")
         txt = st.session_state.get(f"gt-{gk}") or G[gk]
         st.caption("ערוך כאן, ואז סמן והעתק. הטקסט לא נשלח לשום מקום.")
         if kind == "cover":
@@ -3326,8 +3329,8 @@ def project_card(s, p):
                                + requests.utils.quote(f'{p["company"]} (founder OR CEO OR CTO OR "head of" OR "VP")'), icon=":material/group_search:")
             if prof.startswith("https://") and not li:
                 st.link_button("פרופיל במקור", prof, icon=":material/account_circle:")
-            for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
-                                     ("note", "הערה אישית", ":material/chat:")):
+            for kind_, lbl_, ic_ in (("note", "הודעה למפרסם", ":material/chat:"), ("reply", "תגובה מוכנה לפוסט", ":material/reply:"),
+                                     ("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:")):
                 if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
                     cur = st.session_state.get("card_panel")
                     st.session_state.card_panel = None if cur == (k, kind_) else (k, kind_)
@@ -3363,8 +3366,8 @@ def project_results(tab):
     with st.container(horizontal=True, vertical_alignment="bottom"):
         q = st.text_input("חיפוש", placeholder="חיפוש חברה, כותרת או מפרסם", key=f"pq-{tab}", label_visibility="collapsed", icon=":material/search:", width="stretch")
         min_fit = st.selectbox("ציון", [0, 60, 70, 80], format_func=lambda v: "כל הציונים" if not v else f"ציון {v}+", key=f"pfit-{tab}", label_visibility="collapsed", width=150)
-        psort = st.selectbox("מיון", ["rank", "new", "company", "source"], key=f"psort-{tab}", label_visibility="collapsed", width=160,
-                             format_func={"rank": "מיון: דירוג", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get)
+        psort = st.selectbox("מיון", ["today", "rank", "new", "company", "source"], key=f"psort-{tab}", label_visibility="collapsed", width=180,
+                             format_func={"today": "מיון: לפנות היום", "rank": "מיון: דירוג", "new": "מיון: הכי חדש", "company": "מיון: חברה", "source": "מיון: מקור"}.get)
         hide_flag = st.toggle("הסתר 'לבדוק תושבות'", False, key=f"pflag-{tab}")
     ql = (q or "").strip().lower()
     shown = [p for p in projects if (p.get("fit") is None or p["fit"] >= min_fit)
@@ -3379,7 +3382,9 @@ def project_results(tab):
                     format_func=lambda k: f"{k} ({src_n[k]})")
     view = [p for p in shown if not srcs or p.get("source") in srcs]
     view.sort(key=lambda p: (PJ.rank(p), str(p.get("posted"))), reverse=True)
-    if psort == "new":
+    if psort == "today":  # Assaf 30 Nov: fresh (48h), direct poster and strong first; the first to answer usually wins a project
+        view.sort(key=lambda p: (PJ.contact_today(p), PJ.rank(p)), reverse=True)
+    elif psort == "new":
         view.sort(key=lambda p: str(p.get("posted") or ""), reverse=True)
     elif psort in ("company", "source"):
         view.sort(key=lambda p: str(p.get(psort) or "~").lower())  # stable: rank order kept inside each group

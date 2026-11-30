@@ -93,3 +93,11 @@ def rows(projects):
                     "poster_profile": po.get("profile") or "לא נמצא", "url": p.get("url") or "", "why": p.get("why") or ""})
     bad = ("=", "+", "-", "@", "\t", "\r")  # a cell starting with these runs as a formula in Excel
     return [{k: "'" + v if isinstance(v, str) and v.startswith(bad) else v for k, v in x.items()} for x in res]
+
+
+def contact_today(p, now=None):
+    """0-3: posted in the last 48h, a person to answer (direct post or poster), rank 55+. Unknown date counts by first_seen."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    ts = _ts(p.get("posted")) or _ts(p.get("first_seen"))
+    fresh = bool(ts) and (now - ts).total_seconds() <= 48 * 3600
+    return int(fresh) + int(bool(p.get("direct") or (p.get("poster") or {}).get("name"))) + int(rank(p, now) >= 55)

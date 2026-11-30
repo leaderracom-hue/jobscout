@@ -62,3 +62,12 @@ def test_rank_orders_fit_freshness_and_flag():
     assert PJ.rank({**base, "posted": "2026-11-22T00:00:00Z"}, now) == 79  # one week = half the freshness points
     assert PJ.rank({**base, "eligibility": "flag"}, now) == 59
     assert PJ.rank({**base, "fit": None}, now) == PJ.rank({**base, "fit": 40}, now)
+
+
+def test_contact_today():
+    import datetime as dt
+    from core.projects import contact_today
+    now = dt.datetime(2026, 11, 30, tzinfo=dt.timezone.utc)
+    fresh = {"posted": "2026-11-29T12:00:00Z", "poster": {"name": "Dana"}, "fit": 90}
+    old = {"posted": "2026-11-01T12:00:00Z", "poster": None, "fit": 20}
+    assert contact_today(fresh, now) == 3 and contact_today(old, now) == 0
