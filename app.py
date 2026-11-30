@@ -3303,10 +3303,11 @@ def project_card(s, p):
         det.insert(0, f"<b>מפרסם:</b> <bdi>{E(str(po['name']))}</bdi>" + (f" · {E(str(po.get('role') or ''))}" if po.get("role") else ""))
     with st.container(border=True):
         c1, c2 = st.columns([0.9, 10], vertical_alignment="top")
-        c1.markdown(f'<div class="fit {fit_cls(fit)}" title="דירוג">{PJ.rank(p)}<small>{"התאמה " + str(fit) if fit is not None else "לא דורג"}</small></div>', unsafe_allow_html=True)
+        rk = PJ.rank(p)
+        c1.markdown(f'<div class="fit {"f-hi" if rk >= 60 else "f-mid" if rk >= 45 else "f-lo"}" title="דירוג">{rk}<small>{"התאמה " + str(fit) if fit is not None else "לא דורג"}</small></div>', unsafe_allow_html=True)
         c2.markdown(
             f'<div class="jt"><a href="{E(url if url.startswith("https://") else "#")}" target="_blank" rel="noopener"><bdi>{E(str(p.get("title") or ""))}</bdi></a></div>'
-            f'<div class="sub"><bdi>{E(str(p.get("company") or "חברה: לא נמצא"))}</bdi> · <bdi>{E(str(p.get("location") or "—"))}</bdi> · {E(str(p.get("posted") or "")[:10])}</div>'
+            f'<div class="sub"><bdi>{E(str(p.get("company") or "חברה: לא נמצא"))}</bdi> · <bdi>{E(str(p.get("location") or "—"))}</bdi> · {("פורסם " + ago(p)) if p.get("posted") else ("נמצא " + ago({"posted": p.get("first_seen") or ""}) if p.get("first_seen") else "תאריך לא ידוע")}</div>'
             f'<div class="tags">{tags}</div>'
             + (f'<div class="sub" style="margin-top:6px">{E(str(p["why"]))}</div>' if p.get("why") else "")
             + f'<details class="why"><summary>פרטים</summary>{"<br>".join(det)}</details>', unsafe_allow_html=True)
@@ -3320,6 +3321,9 @@ def project_card(s, p):
                 st.link_button("חפש את המפרסם בלינקדאין", _li_search("site:linkedin.com/in", f'"{po["name"]}"', p.get("company") or ""), icon=":material/person_search:")
             elif p.get("company"):
                 st.link_button("החברה בלינקדאין", _li_search("site:linkedin.com/company", f'"{p["company"]}"'), icon=":material/domain:")
+            if p.get("company"):  # decision makers at the company, LinkedIn's own people search (opens in his browser, no scraping)
+                st.link_button("חפש איש קשר בלינקדאין", "https://www.linkedin.com/search/results/people/?keywords="
+                               + requests.utils.quote(f'{p["company"]} (founder OR CEO OR CTO OR "head of" OR "VP")'), icon=":material/group_search:")
             if prof.startswith("https://") and not li:
                 st.link_button("פרופיל במקור", prof, icon=":material/account_circle:")
             for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
@@ -3399,6 +3403,17 @@ def page_projects(tab="proj"):
         st.error(f"שגיאה בעמוד: {type(e).__name__}: {_redact(e)[:300]}")
 
 
+
+PROJ_KW = ["n8n", "Make.com", "Zapier", "AI agent", "automation", "CRM", "HubSpot", "voice AI", "chatbot", "GPT", "Clay", "RevOps"]
+
+
+def _proj_kw_apply():
+    """Picked keywords become the JustJoin words and quoted LinkedIn hiring phrases (each box stays editable)."""
+    kws = st.session_state.get("pkw") or []
+    if kws:
+        st.session_state["pq-proj-justjoin"] = chr(10).join(kws)
+        st.session_state["pq-proj-linkedin"] = chr(10).join(f'"looking for {k} expert"' if i % 2 == 0 else f'"need a {k} freelancer"' for i, k in enumerate(kws))
+
 def _page_projects(tab):
     """Assaf 28 Nov: projects (tab "proj") or buy-intent posts (tab "buy"). Each paid source has its own count and queries,
     so the run costs what he picks; the exact maximum is confirmed before every paid run. Nothing is sent from here."""
@@ -3409,6 +3424,12 @@ def _page_projects(tab):
     stored = settings_of(s).get("project_sources")
     on = [k for k in stored if k in mine] if stored is not None and any(k in mine for k in stored) else [k for k, v in mine.items() if v[1]]
     pick, opts = [], {}
+    # Assaf 30 Nov: same flow as the job search: 1 keywords, 2 sources, 3 window and run
+    if tab == "proj":
+        st.markdown("##### 1 · מילות חיפוש")
+        st.pills("מילות חיפוש", PROJ_KW, selection_mode="multi", key="pkw", label_visibility="collapsed", on_change=_proj_kw_apply)
+        st.caption("המילים ממלאות את השאילתות של JustJoin ו-LinkedIn Posts למטה (אפשר לערוך שם). המקורות החינמיים מסננים לפי נושא קבוע: אוטומציה, AI ו-CRM.")
+        st.markdown("##### 2 · מקורות")
     with st.container(border=True):
         st.caption("מקורות · סימון וכמות לכל מקור")
         for k, (lab, _, _) in mine.items():
@@ -3436,6 +3457,9 @@ def _page_projects(tab):
             keep = [k for k in (stored or []) if k in PJ.SOURCES and k not in mine]
             save_settings(lambda st_: st_.update(project_sources=keep + pick), "project sources")
             st.rerun()
+    st.markdown("##### " + ("3 · " if tab == "proj" else "") + "טווח והרצה")
+    st.session_state.setdefault(f"pdays-{tab}", 30)
+    days = st.segmented_control("פורסמו ב-", [3, 7, 14, 30], format_func=lambda d: f"{d} ימים אחרונים", key=f"pdays-{tab}") or 30
     paid = [k for k in pick if k in PJ.PAID]
     usd = sum(PJ.cost(k, opts[k]["max"]) for k in paid)
     ok = cost_row(usd, min(sum(opts[k]["max"] for k in paid) * 0.3, PROJ_SCORE_CAP) * 0.0055) if paid else True  # ~30% survive the filter; one click scores at most the cap
@@ -3454,7 +3478,7 @@ def _page_projects(tab):
             json.dump(mine_rows, fh)  # stored rows get re-checked against today's filters
         with st.spinner("מושך מהמקורות… (עד 4 דקות במקורות בתשלום)"):
             try:
-                r = subprocess.run(["node", str(APP / "engine/projects/find-projects.mjs"), "--sources", ",".join(pick), "--days", "30",
+                r = subprocess.run(["node", str(APP / "engine/projects/find-projects.mjs"), "--sources", ",".join(pick), "--days", str(days),
                                     "--opts", opt_file, "--stored", out + ".stored.json", "--out", out], capture_output=True, text=True,
                                    timeout=290, env={**os.environ, "APIFY_API_TOKEN": secret("APIFY_API_TOKEN") or ""})
                 err = _redact(r.stderr)[-300:] if r.returncode != 0 else ""
