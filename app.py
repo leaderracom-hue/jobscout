@@ -3305,7 +3305,8 @@ def project_card(s, p):
     if po.get("name"):
         det.insert(0, f"<b>מפרסם:</b> <bdi>{E(str(po['name']))}</bdi>" + (f" · {E(str(po.get('role') or ''))}" if po.get("role") else ""))
     with st.container(border=True):
-        c1, c2 = st.columns([0.9, 10], vertical_alignment="top")
+        c0, c1, c2 = st.columns([0.35, 0.9, 10], vertical_alignment="top")
+        c0.checkbox(f"בחר: {p.get('title') or ''}", key=f"psel-{p['id']}", label_visibility="collapsed")
         rk = PJ.rank(p)
         c1.markdown(f'<div class="fit {"f-hi" if rk >= 60 else "f-mid" if rk >= 45 else "f-lo"}" title="דירוג">{rk}<small>{"התאמה " + str(fit) if fit is not None else "לא דורג"}</small></div>', unsafe_allow_html=True)
         c2.markdown(
@@ -3396,6 +3397,31 @@ def project_results(tab):
     e1.download_button("⬇ CSV", df.to_csv(index=False).encode("utf-8-sig"), f"{name}.csv", "text/csv", width="stretch", key=f"pcsv-{tab}")
     e2.download_button("⬇ Excel", buf.getvalue(), f"{name}.xlsx", width="stretch", key=f"pxls-{tab}")
     st.caption(f"{len(view)} מוצגים מתוך {len(projects)}")
+    # Assaf 1 Dec: select + bulk actions like the jobs inbox
+    page = view[:80]
+    sel = [p["id"] for p in page if st.session_state.get(f"psel-{p['id']}")]
+
+    def _all(v, ids=[p["id"] for p in page]):
+        for i_ in ids:
+            st.session_state[f"psel-{i_}"] = v
+
+    def _mark(ids, st_k):
+        def m(s_):
+            for i_ in ids:
+                s_.get("projects", {}).get(i_, {}).update(status=st_k)
+        update_state(m, f"projects {st_k} x{len(ids)}")
+        for i_ in ids:
+            st.session_state.pop(f"psel-{i_}", None)
+        st.rerun()
+    b0, b1, b2, b3, b4 = st.columns(5, vertical_alignment="center")
+    b0.button("☑ סמן הכל", key=f"pall-{tab}", on_click=_all, args=(True,), width="stretch")
+    b1.button("☐ נקה סימון", key=f"pnone-{tab}", on_click=_all, args=(False,), width="stretch", disabled=not sel)
+    if b2.button(f"✓ פניתי ({len(sel)})", key=f"pbc-{tab}", disabled=not sel, width="stretch", type="primary"):
+        _mark(sel, "contacted")
+    if b3.button(f"★ שמור ({len(sel)})", key=f"pbs-{tab}", disabled=not sel, width="stretch"):
+        _mark(sel, "saved")
+    if b4.button(f"✕ הסר מסומנים ({len(sel)})", key=f"pbd-{tab}", disabled=not sel, width="stretch"):
+        _mark(sel, "dismissed")
     for p in view[:80]:
         project_card(s, p)
 
