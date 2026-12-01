@@ -1211,6 +1211,17 @@ def _gen_text(j, kind):
     return t
 
 
+def _copy_button(text, key):
+    """Assaf 1 Dec: a big, obvious copy button (the code box's corner icon was too small to notice)."""
+    import streamlit.components.v1 as components
+    t = json.dumps(text)
+    components.html(f"""<button id="b" style="width:100%;padding:12px;font-size:16px;font-weight:600;border:0;border-radius:8px;
+        background:#1e40af;color:#fff;cursor:pointer;font-family:sans-serif">📋 העתק את הטקסט</button>
+        <script>const b=document.getElementById("b");b.onclick=async()=>{{try{{await navigator.clipboard.writeText({t});b.textContent="✓ הועתק";}}
+        catch(e){{const a=document.createElement("textarea");a.value={t};document.body.appendChild(a);a.select();document.execCommand("copy");b.textContent="✓ הועתק";}}
+        setTimeout(()=>b.textContent="📋 העתק את הטקסט",2000);}};</script>""", height=56)
+
+
 def _cover_pdf(text, rtl):
     """One-page letter as PDF (DejaVu Sans, Hebrew shaped and right-to-left when the job is Hebrew)."""
     from fpdf import FPDF
@@ -1308,9 +1319,10 @@ def _gen_panel(j, kind):
         st.text_area("טקסט", height=260 if kind == "cover" else 110 if kind == "reply" else 150, key=f"gt-{gk}", label_visibility="collapsed")
         txt = st.session_state.get(f"gt-{gk}") or G[gk]
         if kind != "cover":
-            st.code(txt, language=None, wrap_lines=True)  # its copy icon (top corner) copies in one click
-            st.caption("לחץ על אייקון ההעתקה בפינת התיבה למעלה. אפשר לערוך בתיבה העליונה. הטקסט לא נשלח לשום מקום.")
+            _copy_button(txt, f"cp-{gk}")
+            st.caption("אפשר לערוך בתיבה למעלה לפני ההעתקה. הטקסט לא נשלח לשום מקום.")
         else:
+            _copy_button(txt, f"cp-{gk}")
             st.caption("המכתב כבר נשמר בתיקיית cover-letter. ערכת? הורד שוב כדי לשמור את הגרסה הערוכה.")
         if kind == "cover":
             fn = "Cover-Letter-" + re.sub(r"[^A-Za-z0-9]+", "-", str(j.get("company") or "job")).strip("-") + ".pdf"
