@@ -1287,19 +1287,31 @@ def _gen_panel(j, kind):
     st.markdown(f"**{title}**")
     if not j.get("desc"):
         st.caption("תיאור המשרה המלא לא נשמר. הטקסט יתבסס על הכותרת ועל הסיבות לציון.")
-    if st.button("צור מחדש" if G.get(gk) else "צור", key=f"gb-{gk}", type="primary", width="stretch"):
+    # Assaf 1 Dec: opening the panel writes the text at once; the cover letter is also saved to the cover-letter folder
+    if st.button("צור מחדש", key=f"gb-{gk}", width="stretch") if G.get(gk) else not G.get(f"{gk}|err"):
         with st.spinner("Claude כותב…"):
             try:
                 G[gk] = _gen_text(j, kind)
                 st.session_state[f"gt-{gk}"] = G[gk]  # write the box's state directly: a keyed box ignores a new value=
+                G.pop(f"{gk}|err", None)
+                if kind == "cover":
+                    fn_ = "Cover-Letter-" + re.sub(r"[^A-Za-z0-9]+", "-", str(j.get("company") or "job")).strip("-") + ".pdf"
+                    _save_cover(fn_, G[gk], j.get("lang") == "he")
+                    st.toast(f"המכתב נשמר בתיקיית cover-letter: {fn_}")
             except Exception as e:
+                G[f"{gk}|err"] = True  # no endless retry loop; the button below retries
                 st.warning(f"הכתיבה נכשלה: {_redact(e)[:150]}")
+                st.button("נסה שוב", key=f"gr-{gk}", on_click=G.pop, args=(f"{gk}|err", None))
     if G.get(gk):
         if not str(st.session_state.get(f"gt-{gk}") or "").strip():  # Streamlit drops widget state while the popover is closed
             st.session_state[f"gt-{gk}"] = G[gk]
         st.text_area("טקסט", height=260 if kind == "cover" else 110 if kind == "reply" else 150, key=f"gt-{gk}", label_visibility="collapsed")
         txt = st.session_state.get(f"gt-{gk}") or G[gk]
-        st.caption("ערוך כאן, ואז סמן והעתק. הטקסט לא נשלח לשום מקום.")
+        if kind != "cover":
+            st.code(txt, language=None, wrap_lines=True)  # its copy icon (top corner) copies in one click
+            st.caption("לחץ על אייקון ההעתקה בפינת התיבה למעלה. אפשר לערוך בתיבה העליונה. הטקסט לא נשלח לשום מקום.")
+        else:
+            st.caption("המכתב כבר נשמר בתיקיית cover-letter. ערכת? הורד שוב כדי לשמור את הגרסה הערוכה.")
         if kind == "cover":
             fn = "Cover-Letter-" + re.sub(r"[^A-Za-z0-9]+", "-", str(j.get("company") or "job")).strip("-") + ".pdf"
             st.download_button("⬇ הורד כ-PDF", _cover_pdf(txt, j.get("lang") == "he"), file_name=fn, key=f"gd-{gk}", width="stretch",
