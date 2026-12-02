@@ -60,3 +60,15 @@ test("company block: LinkedIn/career sent → blocked forever and removed from q
   const s = { archive: old, queue: { a: {}, b: {} }, jobs: { a: { ...base, easyApply: true }, b: { ...base, company: "Other", easyApply: true } } };
   assert.deepEqual(blockedQueueKeys(s, NOW), ["a"]);
 });
+
+test("role filter: no VP; people management is judged from the JD, not the title", () => {
+  const r = x => decide({ ...base, easyApply: true, ...x }, { now: NOW }).route;
+  const pad = " Work with sales and R&D on AI automation flows.".repeat(6);
+  assert.equal(r({ title: "VP AI" }), "skip");
+  assert.equal(r({ title: "סמנכ\"ל מוצר", description: pad }), "skip");
+  assert.equal(r({ title: "Head of Automation", description: pad }), "easy_apply");             // title says head, JD has no team → goes
+  assert.equal(r({ title: "Product Manager AI", description: pad + " You will manage a team of 4 PMs." }), "skip");
+  assert.equal(r({ title: "Head of Product" }), "approval");                                      // no JD → Assaf decides
+  assert.equal(r({ title: "Product Manager AI" }), "easy_apply");
+  assert.equal(r({ title: "Marketing Automation Manager", description: pad }), "easy_apply");
+});
