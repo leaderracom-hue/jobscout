@@ -14,7 +14,18 @@
   const NEXT = /^(next|continue|review|continue to next step|review your application|הבא|המשך|בדיקה|סקירה)/i;
   const DONE = /application (was )?sent|your application was sent|הבקשה (שלך )?נשלחה|המועמדות (שלך )?נשלחה/i;
 
-  const dialog = () => document.querySelector(".jobs-easy-apply-modal, [data-test-modal-id='easy-apply-modal'], div[role=dialog]");
+  // 02 Dec real run: LinkedIn now uses a native <dialog open> with hashed classes
+  const dialog = () => document.querySelector("dialog[open], .jobs-easy-apply-modal, [data-test-modal-id='easy-apply-modal'], div[role=dialog]");
+
+  // Resume page lists CVs uploaded before (radio per PDF, newest ticked). Pick the job's tailored CV by name;
+  // if it isn't in the list, fill.js uploads it through the file input.
+  function pickResume(d, name) {
+    if (!name) return false;
+    const want = name.toLowerCase();
+    const r = [...d.querySelectorAll("input[type=radio]")].find(x => (x.closest("label,li,div")?.innerText || "").toLowerCase().includes(want));
+    if (r) { if (!r.checked) r.click(); return true; }
+    return false;
+  }
 
   window.JobScoutEasyApply = async p => {
     if (/\/(login|checkpoint|authwall)/.test(location.pathname)) return { status: "login", note: "לינקדאין לא מחובר / בדיקת אבטחה. התחבר ידנית" };
@@ -30,7 +41,9 @@
       if (/captcha|verify you.?re human|security check/i.test(d.innerText)) return { status: "needs_you", note: "בדיקת אבטחה. לא עוקף", steps };
       if (DONE.test(d.innerText)) return { status: "submitted", steps };
 
-      const r = await window.JobScoutFillIn(p, d);
+      const picked = /\.pdf/i.test(d.innerText) && pickResume(d, p.cv?.name);
+      const r = await window.JobScoutFillIn(picked ? { ...p, cv: null } : p, d);
+      if (picked) r.needs = r.needs.filter(n => !/^קובץ/.test(n));
       steps.push(r.done.length);
       if (r.needs.length) return { status: "needs_you", note: `חסר: ${r.needs.slice(0, 4).join(" · ")}`, steps };
 
