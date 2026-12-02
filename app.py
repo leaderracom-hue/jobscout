@@ -3402,7 +3402,7 @@ def project_card(s, p):
             tags += f"<span class='tag'><bdi>{E(str(x))}</bdi></span>"
     if p.get("kind"):
         tags += f"<span class='tag t-kw'>{E(str(p['kind']))}</span>"
-    det = [E(str(p.get("desc") or ""))[:1500].replace(chr(10), "<br>") or "המקור לא מסר תיאור (ב-JustJoin רק כותרת, חברה ושכר). פתח את הפרויקט כדי לקרוא אותו."]
+    det = [E(str(p.get("desc") or ""))[:1500].replace(chr(10), "<br>") or "המקור לא מסר תיאור פתח את הפרויקט כדי לקרוא אותו."]
     if po.get("name"):
         det.insert(0, f"<b>מפרסם:</b> <bdi>{E(str(po['name']))}</bdi>" + (f" · {E(str(po.get('role') or ''))}" if po.get("role") else ""))
     with st.container(border=True):
@@ -3543,7 +3543,6 @@ def _proj_kw_apply():
     """Picked keywords become the JustJoin words and quoted LinkedIn hiring phrases (each box stays editable)."""
     kws = st.session_state.get("pkw") or []
     if kws:
-        st.session_state["pq-proj-justjoin"] = chr(10).join(kws)
         st.session_state["pq-proj-linkedin"] = chr(10).join(f'"looking for {k} expert"' if i % 2 == 0 else f'"need a {k} freelancer"' for i, k in enumerate(kws))
 
 def _page_projects(tab):
@@ -3560,7 +3559,7 @@ def _page_projects(tab):
     if tab == "proj":
         st.markdown("##### 1 · מילות חיפוש")
         st.pills("מילות חיפוש", PROJ_KW, selection_mode="multi", key="pkw", label_visibility="collapsed", on_change=_proj_kw_apply)
-        st.caption("המילים ממלאות את השאילתות של JustJoin ו-LinkedIn Posts למטה (אפשר לערוך שם). המקורות החינמיים מסננים לפי נושא קבוע: אוטומציה, AI ו-CRM.")
+        st.caption("המילים ממלאות את השאילתות של LinkedIn Posts למטה (אפשר לערוך שם). המקורות החינמיים מסננים לפי נושא קבוע: אוטומציה, AI ו-CRM.")
         st.markdown("##### 2 · מקורות")
     with st.container(border=True):
         st.caption("מקורות · סימון וכמות לכל מקור")

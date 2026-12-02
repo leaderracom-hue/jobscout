@@ -28,8 +28,11 @@ export async function loadState() {
   const r = await gh("state.json");
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   const m = await r.json();
-  const text = m.content ? b64decode(m.content) : await (await gh("state.json", {}, true)).text();
-  const s = JSON.parse(text); s.jobs ||= {}; s.archive ||= {}; // state.json may lack these keys
+  // state.json is >1 MB, so the API sends no content; fetch raw with no-store, or Chrome's cache can return the metadata JSON
+  const text = m.content ? b64decode(m.content) : await (await gh("state.json?raw=1", { cache: "no-store" }, true)).text();
+  const s = JSON.parse(text);
+  // 02 Dec: writing back a non-state object wiped the archive; never save unless this is the real state
+  if (!s.jobs || !s.archive || "sha" in s) throw new Error("state.json לא נקרא כראוי — לא שומר");
   return { s, sha: m.sha };
 }
 

@@ -209,14 +209,7 @@ export const SOURCES = {
     }
     return [...out.values()];
   } },
-  // 28 Nov: PAID (Apify solidcode/justjoin-it-scraper, ~$0.001/job). Polish IT board; only remote B2B/freelance rows are kept.
-  justjoin: { label: "JustJoin.it", kind: "Apify", async run() {
-    const o = opt("justjoin", ["automation", "n8n", "AI agent", "CRM"], 200);
-    const got = await Promise.allSettled(o.qs.map((q) => apify("solidcode~justjoin-it-scraper", { keywords: q, maxItems: o.per, includeDescription: true, sortBy: "newest", workingMode: ["remote"] })));
-    if (got.every((g) => g.status === "rejected")) throw got[0].reason;
-    const all = got.flatMap((g) => (g.status === "fulfilled" ? g.value : []));  // a failed query keeps the paid results of the others
-    return [...new Map(all.map((x) => [x.slug || x.url, x])).values()].map(justjoinRow).filter(Boolean);
-  } },
+  // 02 Dec: JustJoin.it source removed, blocked by Assaf (needs Poland residence)
   ajb: { label: "Automation Job Board", kind: "דף", async run() {
     const html = await get("https://automationjobboard.com/", false);
     const urls = [...new Set([...html.matchAll(/href="(\/jobs\/[^"#?]+)"/g)].map((m) => `https://automationjobboard.com${m[1]}`))].slice(0, 80);

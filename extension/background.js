@@ -88,6 +88,7 @@ async function runOutreachTab(tabId) {
 }
 
 async function nextEasy() {
+  return; // Assaf 02 Dec: auto-apply agent STOPPED until he re-enables it
   const { running } = await chrome.storage.local.get("running");
   if (!running) return;
   const { s } = await loadState();
@@ -107,7 +108,7 @@ async function nextEasy() {
   } catch (e) { if (!follow && !invite) await setQueue(next[0], "failed", String(e.message).slice(0, 120)); }
   chrome.alarms.create("li-next", { when: Date.now() + LINKEDIN_GAP_MS + 5000 });
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "li-next") nextEasy().catch(() => {}); if (a.name === "li-view") nextView().catch(() => {}); });
+chrome.alarms.clearAll(); chrome.storage.local.set({ running: false }); // 02 Dec: agent stopped, no alarms fire
 
 // ── LinkedIn Job Alerts (Assaf 02 Dec): Gmail (Apps Script) → new Israel jobs of the last 48h → dashboard → one passive page view each ──
 async function scanAlerts() {
@@ -231,7 +232,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       if (!t.sent) { t.sent = true; await markSent(t.key); }
       return { ok: true };
     }
-    if (msg.type === "queue") {
+    if (msg.type === "queue") { return { ok: false, error: "הסוכן עצור" };
       let { s } = await loadState();
       const add = autoQueueKeys(s), drop = blockedQueueKeys(s);
       if (add.length || drop.length) s = await updateState(st => {
