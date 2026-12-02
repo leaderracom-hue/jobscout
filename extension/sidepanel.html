@@ -38,6 +38,7 @@ input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7p
   <summary>הגדרות</summary>
   <label for="tok">טוקן GitHub (אותו טוקן כמו ב-Streamlit, גישה ל-jobscout-data)<input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"></label>
   <label for="repo">מאגר הנתונים<input id="repo" placeholder="leaderracom-hue/jobscout-data"></label>
+  <label for="mode">מצב הגשה<select id="mode" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px"><option value="dry">יבש – ממלא ועוצר לפני שליחה</option><option value="live">מלא – לוחץ שלח כשהכל מולא</option></select></label>
   <div style="display:flex;gap:6px;margin-top:8px"><button id="save" class="primary">שמור</button><span id="saved" class="small muted"></span></div>
   <p class="small muted" style="margin:8px 0 0">נשמר רק בדפדפן הזה. התוסף לא שולח לשום מקום חוץ מ-GitHub.</p>
 </details>
