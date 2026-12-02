@@ -128,6 +128,7 @@ async function scanAlerts() {
   return { emails: emails.length, added: fresh.length };
 }
 async function nextView() {
+  return; // Assaf 02 Dec: Job Alerts feature on hold, no page views
   const { s } = await loadState();
   const k = Object.keys(s.jobs).find(k => s.jobs[k].needsView && !s.archive[k]);
   if (!k) return;
