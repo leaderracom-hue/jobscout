@@ -149,3 +149,17 @@ def test_inbox_shows_source_and_easy_apply_filters():
     assert not at.exception
     labels = [t.label for t in at.toggle]
     assert any("Easy Apply · 1" in x for x in labels), labels
+
+
+def test_score_unscored_job_alerts(app):
+    s = app["box"]["s"]
+    s["jobs"]["n1"] = job("n1", fit=None, kws=["job-alert"])
+    s["jobs"]["n2"] = job("n2", fit=None, kws=["job-alert"])
+    s["jobs"]["n3"] = job("n3", fit=None, needsView=True)   # page not read yet → not scored
+    assert sorted(app["unscored"](s)) == ["n1", "n2"]
+    app["score_job"] = lambda j, kw, prefs=None: {"fit": 82 if j["key"] == "n1" else 10, "usd": 0.01}
+    app["score_unscored"].__globals__["score_job"] = app["score_job"]
+    assert app["score_unscored"](s) == (2, 0)
+    assert s["jobs"]["n1"]["fit"] == 82 and "n1" not in s["archive"]
+    assert s["archive"]["n2"]["status"] == "auto"                 # under MIN_FIT → archive, like a search
+    assert app["unscored"](s) == []
