@@ -34,7 +34,7 @@ test("3. Conditions: below 70, Jerusalem, abroad, Workday, same company in 30 da
   assert.equal(decide({ ...base, location: "Jerusalem, Israel" }, { now: NOW }).reason, "ירושלים");
   assert.equal(decide({ ...base, location: "Berlin, Germany" }, { now: NOW }).route, "skip");
   assert.equal(decide({ ...base, applyUrl: "https://demo.wd3.myworkdayjobs.com/x" }, { now: NOW }).route, "manual");
-  const archive = { k: { status: "sent", company: "Demo Co", at: new Date(NOW - 5 * 864e5).toISOString() } };
+  const archive = { k: { status: "sent", company: "Demo Co", route: "career", at: new Date(NOW - 5 * 864e5).toISOString() } };
   assert.equal(decide({ ...base, easyApply: true }, { now: NOW, archive }).route, "skip");
   assert.equal(decide({ ...base, easyApply: true }, { now: NOW }).contact, null);
   assert.equal(decide({ ...base, fit: 70, easyApply: true }, { now: NOW }).route, "easy_apply"); // 70 itself passes
@@ -46,4 +46,17 @@ test("auto-queue: only 70+ with an auto route, never twice, never Jerusalem", as
     a: { ...base, easyApply: true }, low: { ...base, fit: 50, easyApply: true }, jlm: { ...base, location: "Jerusalem", easyApply: true },
     q: { ...base, easyApply: true }, sent: { ...base, easyApply: true } } };
   assert.deepEqual(autoQueueKeys(s, NOW), [["a", "easy_apply"]]);
+});
+
+test("company block: LinkedIn/career sent → blocked forever and removed from queue; boards never block", async () => {
+  const { blockedQueueKeys } = await import("../lib/plan.js");
+  const old = { k: { status: "sent", company: "Demo Co", route: "easy_apply", at: "2025-01-01T00:00:00Z" } };
+  assert.equal(decide({ ...base, easyApply: true }, { now: NOW, archive: old }).blocked, true);         // a year ago still blocks
+  assert.equal(decide({ ...base, applyUrl: "https://jobs.lever.co/demo/1" }, { now: NOW, archive: old }).blocked, true);
+  const board = { url: "https://www.alljobs.co.il/x?JobID=1" };
+  assert.equal(decide({ ...base, ...board }, { now: NOW, archive: old }).route, "board");               // boards: no block
+  const viaBoard = { k: { status: "sent", company: "Demo Co", route: "board", at: "2026-12-01T00:00:00Z" } };
+  assert.equal(decide({ ...base, easyApply: true }, { now: NOW, archive: viaBoard }).route, "easy_apply"); // board send doesn't block LinkedIn
+  const s = { archive: old, queue: { a: {}, b: {} }, jobs: { a: { ...base, easyApply: true }, b: { ...base, company: "Other", easyApply: true } } };
+  assert.deepEqual(blockedQueueKeys(s, NOW), ["a"]);
 });

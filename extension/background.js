@@ -1,7 +1,7 @@
 // background.js — opens a queued job's application page, fills it (content/fill.js, every frame), watches for the
 // "thank you" page and records the job as sent. It NEVER clicks Submit: Assaf does.
 import { loadState, updateState, loadProfile, loadCv } from "./lib/data.js";
-import { door, decide, autoQueueKeys } from "./lib/plan.js";
+import { door, decide, autoQueueKeys, blockedQueueKeys } from "./lib/plan.js";
 
 const DAILY_CAP = 15;
 const tracked = new Map(); // tabId → { key, filled, sent }
@@ -23,10 +23,8 @@ async function openAndFill(key) {
   const today = new Date().toISOString().slice(0, 10);
   const sentToday = Object.values(s.archive).filter(a => a.status === "sent" && ["agent", "extension"].includes(a.by) && String(a.at).startsWith(today)).length;
   if (sentToday >= DAILY_CAP) throw new Error(`הגעת לתקרה היומית (${DAILY_CAP} הגשות)`);
-  const since = Date.now() - 30 * 864e5;
-  const company = norm(j.company);
-  if (company && company !== norm("(חסוי)") && Object.values(s.archive).some(a => a.status === "sent" && norm(a.company) === company && new Date(a.at) > since))
-    throw new Error("כבר נשלחה הגשה לחברה הזו ב-30 הימים האחרונים");
+  const plan = decide(j, { archive: s.archive });
+  if (plan.blocked) { await updateState(st => { if (st.queue) delete st.queue[key]; }, `extension blocked company: ${key}`); notify(); throw new Error(plan.reason); }
   const d = door(j);
   if (!d) { await setQueue(key, "unsupported", "אין טופס הגשה שלא דורש הרשמה (LinkedIn / דרושים / AllJobs בשלבים הבאים)"); throw new Error("אין דף הגשה של החברה עדיין"); }
   const [profile, cvB64] = await Promise.all([loadProfile(), j.cv ? loadCv(j.lang === "he" ? "he" : "en", j.cv) : Promise.resolve(null)]);
@@ -59,7 +57,7 @@ async function markSent(key, by = "extension") {
   const now = new Date().toISOString();
   await updateState(s => {
     const j = s.jobs[key] || {};
-    s.archive[key] = { status: "sent", by, at: now, title: j.title, company: j.company, urls: Object.values(j.links || { x: j.url }) };
+    s.archive[key] = { status: "sent", by, at: now, route: s.queue?.[key]?.route || decide(j, {}).route, title: j.title, company: j.company, urls: Object.values(j.links || { x: j.url }) };
     if (s.queue) delete s.queue[key];
   }, `${by} sent: ${key}`);
   notify();
@@ -87,8 +85,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === "queue") {
       let { s } = await loadState();
-      const add = autoQueueKeys(s);
-      if (add.length) s = await updateState(st => { for (const [k, route] of add) (st.queue ||= {})[k] ||= { status: "queued", auto: true, route, at: new Date().toISOString() }; }, `extension auto-queue ${add.length} (fit >= 70)`);
+      const add = autoQueueKeys(s), drop = blockedQueueKeys(s);
+      if (add.length || drop.length) s = await updateState(st => {
+        for (const [k, route] of add) (st.queue ||= {})[k] ||= { status: "queued", auto: true, route, at: new Date().toISOString() };
+        for (const k of drop) delete st.queue[k];
+      }, `extension auto-queue +${add.length} / blocked -${drop.length}`);
       const q = s.queue || {};
       const jobs = Object.entries(q).filter(([k]) => !s.archive[k] && s.jobs[k]).map(([k, v]) => ({ ...s.jobs[k], key: k, q: v, door: door(s.jobs[k])?.kind || null }));
       const today = new Date().toISOString().slice(0, 10);

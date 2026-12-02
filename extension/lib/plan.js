@@ -35,17 +35,16 @@ export function decide(j, ctx = {}) {
   const loc = String(j.location || "");
   if (JERUSALEM.test(loc)) return { route: "skip", reason: "ירושלים" };
   if (!ISRAEL.test(loc)) return { route: "skip", reason: "מחוץ לישראל" };
-  const company = String(j.company || "").toLowerCase().replace(/[^a-z֐-׿0-9]/g, "");
-  const since = (ctx.now ?? Date.now()) - 30 * 864e5;
-  if (company && Object.values(ctx.archive || {}).some(a => a.status === "sent" && String(a.company || "").toLowerCase().replace(/[^a-z֐-׿0-9]/g, "") === company && new Date(a.at) > since))
-    return { route: "skip", reason: "כבר הוגש לחברה הזו ב-30 יום" };
   if (j.fit == null || j.fit < THRESHOLD) return { route: "approval", reason: `ציון ${j.fit ?? "—"} מתחת ל-${THRESHOLD}` };
 
   // Assaf 02 Dec: Easy Apply = CV only. Career pages and other boards = CV + cover + portfolio + note.
   const full = { cv: true, cover: true, portfolio: true, note: true };
-  if (j.easyApply) return { route: "easy_apply", attach: { cv: true, cover: false, portfolio: false, note: false }, waitMs: linkedinWait(ctx), contact: contactPlan(j) };
+  // Assaf 02 Dec: LinkedIn + company pages only — a company that already got a CV is blocked for good. Other boards: no block.
+  const blocked = companyBlocked(j, ctx.archive);
+  const B = { route: "skip", reason: "חברה חסומה – כבר נשלחו קו״ח", blocked: true };
+  if (j.easyApply) return blocked ? B : { route: "easy_apply", attach: { cv: true, cover: false, portfolio: false, note: false }, waitMs: linkedinWait(ctx), contact: contactPlan(j) };
   const d = door(j);
-  if (d) return { route: "career", door: d, attach: full, waitMs: 0, contact: contactPlan(j) };
+  if (d) return blocked ? B : { route: "career", door: d, attach: full, waitMs: 0, contact: contactPlan(j) };
   const board = [j.url, j.applyUrl].find(u => BOARD.test(u || ""));
   if (board) return { route: "board", url: board, attach: full, waitMs: 0, contact: contactPlan(j) };
   return { route: "manual", reason: "אין טופס בלי הרשמה (Workday / חשבון)" };
@@ -81,4 +80,16 @@ export function autoQueueKeys(s, now = Date.now()) {
     if (["easy_apply", "career", "board"].includes(r.route)) out.push([k, r.route]);
   }
   return out;
+}
+
+const cnorm = s => String(s || "").toLowerCase().replace(/[^a-z֐-׿0-9]/g, "");
+export function companyBlocked(j, archive = {}) {
+  const c = cnorm(j.company);
+  if (!c || c === cnorm("(חסוי)")) return false;
+  return Object.values(archive).some(a => a.status === "sent" && a.route !== "board" && cnorm(a.company) === c);
+}
+
+// Queued jobs whose company is now blocked → take them out of the queue.
+export function blockedQueueKeys(s, now = Date.now()) {
+  return Object.keys(s.queue || {}).filter(k => s.jobs?.[k] && !s.archive?.[k] && decide(s.jobs[k], { now, archive: s.archive }).blocked);
 }
