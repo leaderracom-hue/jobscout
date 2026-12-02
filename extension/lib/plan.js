@@ -30,11 +30,25 @@ const JERUSALEM = /jerusalem|ירושלים|beit\s*shemesh|בית\s*שמש|mevas
 const ISRAEL = /israel|ישראל|tel\s*aviv|תל\s*אביב|herzliya|הרצליה|haifa|חיפה|ramat\s*gan|רמת\s*גן|petah|פתח\s*תקו|ra'?anana|רעננה|netanya|נתניה|rehovot|רחובות|kfar\s*saba|כפר\s*סבא|hod\s*hasharon|הוד\s*השרון|yokneam|יקנעם|be'?er\s*sheva|באר\s*שבע|rishon|ראשון|holon|חולון|modi'?in|מודיעין|caesarea|קיסריה|or\s*yehuda|אור\s*יהודה|airport\s*city|remote/i;
 const BOARD = /alljobs\.co\.il|jobmaster\.co\.il|drushim\.co\.il/i;
 
+// Assaf 02 Dec: never apply to VP roles or roles that manage people.
+// The JD decides, not the title: a "Head of" with no team in the JD may go; a JD that asks to manage people is skipped.
+const NO_VP = /\bvp\b|vice\s*president|סמנכ"?ל|סגן\s*נשיא/i;
+const MGMT_TITLE = /\bdirector\b|head of|team lead|tech lead|group (manager|lead)|engineering manager|ראש צוות|ראש קבוצה|ראש תחום|מנהל(ת)? (צוות|קבוצה|מחלקה)|דירקטור/i;
+const MGMT_JD = /people manag|direct reports|manag(e|ing) (a|the|our)? ?team|lead(ing)? (a|the)? ?team of|build and lead|hire and (lead|manage)|mentor and manage|managing managers|ניהול (צוות|עובדים|אנשים)|ניסיון בניהול|הובלת צוות|ניהול ישיר/i;
+export function excludedRole(j) {
+  const t = String(j.title || ""), jd = String(j.desc || j.description || "");
+  if (NO_VP.test(t)) return { route: "skip", reason: "תפקיד VP" };
+  if (jd.length > 200) return MGMT_JD.test(jd) ? { route: "skip", reason: "התיאור דורש ניהול אנשים" } : null;
+  // no JD to read: a management title waits for Assaf instead of going out or being dropped
+  return MGMT_TITLE.test(t) ? { route: "approval", reason: "כותרת ניהולית, אין תיאור לבדוק" } : null;
+}
+
 // ctx: { now, lastLinkedInAt (ISO|null), archive (state.archive) }
 export function decide(j, ctx = {}) {
   const loc = String(j.location || "");
   if (JERUSALEM.test(loc)) return { route: "skip", reason: "ירושלים" };
   if (!ISRAEL.test(loc)) return { route: "skip", reason: "מחוץ לישראל" };
+  const ex = excludedRole(j); if (ex) return ex;
   if (j.fit == null || j.fit < THRESHOLD) return { route: "approval", reason: `ציון ${j.fit ?? "—"} מתחת ל-${THRESHOLD}` };
 
   // Assaf 02 Dec: Easy Apply = CV only. Career pages and other boards = CV + cover + portfolio + note.
