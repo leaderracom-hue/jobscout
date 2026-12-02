@@ -1,7 +1,7 @@
 // background.js — opens a queued job's application page, fills it (content/fill.js, every frame), watches for the
 // "thank you" page and records the job as sent. It NEVER clicks Submit: Assaf does.
 import { loadState, updateState, loadProfile, loadCv } from "./lib/data.js";
-import { door, decide, autoQueueKeys, blockedQueueKeys } from "./lib/plan.js";
+import { door, decide, autoQueueKeys, blockedQueueKeys, linkedinWait, LINKEDIN_GAP_MS } from "./lib/plan.js";
 
 const DAILY_CAP = 15;
 const tracked = new Map(); // tabId → { key, filled, sent }
@@ -16,13 +16,57 @@ async function setQueue(key, status, note = "") {
   notify();
 }
 
+const sentTodayOf = s => { const today = new Date().toISOString().slice(0, 10); return Object.values(s.archive).filter(a => a.status === "sent" && ["agent", "extension"].includes(a.by) && String(a.at).startsWith(today)).length; };
+
+// LinkedIn Easy Apply: one job, then the next only after 45 min (chrome.alarms survives the worker sleeping)
+async function openEasyApply(key) {
+  const { s } = await loadState();
+  const j = s.jobs[key];
+  if (!j) throw new Error("המשרה לא נמצאה במאגר");
+  if (sentTodayOf(s) >= DAILY_CAP) throw new Error(`הגעת לתקרה היומית (${DAILY_CAP} הגשות)`);
+  const plan = decide(j, { archive: s.archive });
+  if (plan.blocked) { await updateState(st => { if (st.queue) delete st.queue[key]; }, `extension blocked company: ${key}`); notify(); throw new Error(plan.reason); }
+  if (plan.route !== "easy_apply") throw new Error(plan.reason || "המשרה לא Easy Apply");
+  const wait = linkedinWait({ lastLinkedInAt: s.linkedinLastAt });
+  if (wait > 0) throw new Error(`פער 45 דק׳ בלינקדאין: עוד ${Math.ceil(wait / 60e3)} דק׳`);
+  const [profile, cvB64] = await Promise.all([loadProfile(), j.cv ? loadCv(j.lang === "he" ? "he" : "en", j.cv) : Promise.resolve(null)]);
+  await updateState(st => { st.linkedinLastAt = new Date().toISOString(); }, `linkedin action: ${key}`);
+  const tab = await chrome.tabs.create({ url: j.url, active: false });
+  tracked.set(tab.id, { key, easy: true, filled: false, sent: false, payload: { profile, cv: cvB64 ? { name: j.cv, b64: cvB64 } : null, lang: j.lang || "en" } });
+  return { kind: "easy_apply", url: j.url };
+}
+
+async function runEasyTab(tabId) {
+  const t = tracked.get(tabId); if (!t || t.filled) return;
+  t.filled = true;
+  const { mode } = await chrome.storage.local.get("mode");
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/fill.js", "content/linkedin.js"] });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: p => window.JobScoutEasyApply(p), args: [{ ...t.payload, mode: mode || "dry" }] });
+  const res = r?.result || { status: "needs_you", note: "הסקריפט לא החזיר תשובה" };
+  if (res.status === "submitted") { t.sent = true; await markSent(t.key); setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 4000); }
+  else await setQueue(t.key, res.status === "dry_ready" ? "ready" : "needs_you", res.note || "");
+}
+
+async function nextEasy() {
+  const { running } = await chrome.storage.local.get("running");
+  if (!running) return;
+  const { s } = await loadState();
+  const wait = linkedinWait({ lastLinkedInAt: s.linkedinLastAt });
+  if (wait > 0) { chrome.alarms.create("li-next", { when: Date.now() + wait + 5000 }); return; }
+  const next = Object.entries(s.queue || {}).filter(([k, q]) => q.route === "easy_apply" && q.status === "queued" && s.jobs[k] && !s.archive[k])
+    .sort(([a], [b]) => (s.jobs[b].fit ?? 0) - (s.jobs[a].fit ?? 0))[0];
+  if (!next) { await chrome.storage.local.set({ running: false }); notify(); return; }
+  try { await openEasyApply(next[0]); } catch (e) { await setQueue(next[0], "failed", String(e.message).slice(0, 120)); }
+  chrome.alarms.create("li-next", { when: Date.now() + LINKEDIN_GAP_MS + 5000 });
+}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "li-next") nextEasy().catch(() => {}); });
+
 async function openAndFill(key) {
   const { s } = await loadState();
   const j = s.jobs[key];
   if (!j) throw new Error("המשרה לא נמצאה במאגר");
-  const today = new Date().toISOString().slice(0, 10);
-  const sentToday = Object.values(s.archive).filter(a => a.status === "sent" && ["agent", "extension"].includes(a.by) && String(a.at).startsWith(today)).length;
-  if (sentToday >= DAILY_CAP) throw new Error(`הגעת לתקרה היומית (${DAILY_CAP} הגשות)`);
+  if (s.queue?.[key]?.route === "easy_apply" || (j.easyApply && !door(j))) return openEasyApply(key);
+  if (sentTodayOf(s) >= DAILY_CAP) throw new Error(`הגעת לתקרה היומית (${DAILY_CAP} הגשות)`);
   const plan = decide(j, { archive: s.archive });
   if (plan.blocked) { await updateState(st => { if (st.queue) delete st.queue[key]; }, `extension blocked company: ${key}`); notify(); throw new Error(plan.reason); }
   const d = door(j);
@@ -66,6 +110,7 @@ async function markSent(key, by = "extension") {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "complete" || !tracked.has(tabId)) return;
   const t = tracked.get(tabId);
+  if (t.easy) { if (!t.filled) runEasyTab(tabId).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120))); return; }
   if (!t.filled) fillTab(tabId).then(() => watch(tabId)).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120)));
   else watch(tabId); // after a navigation (often the thank-you page)
 });
@@ -92,10 +137,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       }, `extension auto-queue +${add.length} / blocked -${drop.length}`);
       const q = s.queue || {};
       const jobs = Object.entries(q).filter(([k]) => !s.archive[k] && s.jobs[k]).map(([k, v]) => ({ ...s.jobs[k], key: k, q: v, door: door(s.jobs[k])?.kind || null }));
-      const today = new Date().toISOString().slice(0, 10);
-      const sentToday = Object.values(s.archive).filter(a => a.status === "sent" && ["agent", "extension"].includes(a.by) && String(a.at).startsWith(today)).length;
-      return { jobs, sentToday, cap: DAILY_CAP };
+      const { running } = await chrome.storage.local.get("running");
+      return { jobs, sentToday: sentTodayOf(s), cap: DAILY_CAP, running: !!running, linkedinWaitMin: Math.ceil(linkedinWait({ lastLinkedInAt: s.linkedinLastAt }) / 60e3) };
     }
+    if (msg.type === "run") { await chrome.storage.local.set({ running: true }); await nextEasy(); notify(); return { ok: true }; }
+    if (msg.type === "stop") { await chrome.storage.local.set({ running: false }); await chrome.alarms.clear("li-next"); notify(); return { ok: true }; }
     if (msg.type === "open") return await openAndFill(msg.key);
     if (msg.type === "remove") { await updateState(s => { if (s.queue) delete s.queue[msg.key]; }, `extension remove from queue: ${msg.key}`); notify(); return { ok: true }; }
     if (msg.type === "sentByHand") { await markSent(msg.key, "assaf"); return { ok: true }; }

@@ -16,6 +16,7 @@ $("save").onclick = async () => {
   $("saved").textContent = "נשמר"; setTimeout(() => $("saved").textContent = "", 2000); render();
 };
 $("refresh").onclick = () => render();
+$("run").onclick = async () => { $("run").disabled = true; const r = await send({ type: $("run").dataset.running ? "stop" : "run" }); if (r?.error) $("err").textContent = r.error; $("run").disabled = false; render(); };
 
 function card(j) {
   const fit = j.fit ?? null, cls = fit == null ? "" : fit >= 80 ? "f-hi" : fit >= 60 ? "f-mid" : "f-lo";
@@ -37,7 +38,8 @@ async function render() {
   $("err").textContent = "";
   const r = await send({ type: "queue" });
   if (r?.error) { $("err").textContent = r.error; $("list").innerHTML = ""; return; }
-  $("counts").textContent = `בתור ${r.jobs.length} · נשלחו היום ${r.sentToday}/${r.cap}`;
+  $("counts").textContent = `בתור ${r.jobs.length} · נשלחו היום ${r.sentToday}/${r.cap}` + (r.linkedinWaitMin > 0 ? ` · לינקדאין בעוד ${r.linkedinWaitMin} דק׳` : "");
+  $("run").textContent = r.running ? "■ עצור Easy Apply" : "▶ הפעל Easy Apply"; $("run").dataset.running = r.running ? "1" : "";
   const jobs = r.jobs.sort((a, b) => (b.fit ?? -1) - (a.fit ?? -1));
   $("list").innerHTML = jobs.length ? jobs.map(card).join("") : `<div class="empty">התור ריק. ב-Job Scout לחץ "לשליחה ←" על משרות, והן יופיעו כאן.</div>`;
 }

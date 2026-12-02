@@ -48,18 +48,18 @@
   }
   function orange(el) { el.style.outline = "3px solid #d97706"; el.style.outlineOffset = "2px"; }
 
-  function fields() {
-    return [...document.querySelectorAll("input, textarea, select")].filter(el => {
+  function fields(root = document) {
+    return [...root.querySelectorAll("input, textarea, select")].filter(el => {
       const t = (el.type || el.tagName).toLowerCase();
       return !["hidden", "submit", "button", "image", "reset", "search"].includes(t) && !el.disabled && visible(el);
     });
   }
 
-  async function fillOnce(p) {
+  async function fillOnce(p, root = document) {
     const P = p.profile, he = p.lang === "he", R = rules(P, he);
     const NEVER = new RegExp((P.never_fill || []).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") || "$^", "i");
     const done = [], needs = [];
-    const all = fields(), files = all.filter(el => el.type === "file");
+    const all = fields(root), files = all.filter(el => el.type === "file");
     for (const el of all) {
       const label = labelOf(el), t = (el.type || el.tagName).toLowerCase();
       const required = el.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(label);
@@ -99,6 +99,8 @@
     if (!btn) return false;
     btn.click(); return true;
   };
+
+  window.JobScoutFillIn = (p, root) => fillOnce(p, root); // LinkedIn Easy Apply: fill only inside its dialog
 
   window.JobScoutFill = async p => {
     let r = await fillOnce(p);
