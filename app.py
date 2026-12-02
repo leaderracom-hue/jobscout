@@ -602,6 +602,40 @@ def engine_args(prefs):
     return a
 
 
+def unscored(s):
+    """Assaf 02 Dec: jobs added outside a search (LinkedIn Job Alerts, from the extension) arrive with no fit.
+    Only after the extension has read the job page (needsView gone), so the score sees the full description."""
+    return [k for k, j in s["jobs"].items() if j.get("fit") is None and not j.get("needsView") and k not in s.get("archive", {})]
+
+
+def score_unscored(s, prefs=None):
+    keys = unscored(s)
+    scores = {}
+    with ThreadPoolExecutor(8) as ex:
+        futs = {ex.submit(score_job, s["jobs"][k], (s["jobs"][k].get("kws") or ["job-alert"])[0], prefs or DEFAULT_PREFS): k for k in keys}
+        for f in as_completed(futs):
+            k = futs[f]
+            try:
+                sc = f.result()
+                sc.pop("usd", None)
+                scores[k] = sc
+            except Exception as e:
+                scores[k] = {"scoreError": _redact(e)[:160]}
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+
+    def mutate(st_):
+        for k, sc in scores.items():
+            j = st_["jobs"].get(k)
+            if not j:
+                continue
+            j.update(sc)
+            if sc.get("fit") is not None and sc["fit"] < MIN_FIT:  # same rule as a search: under MIN_FIT goes to the archive
+                st_["archive"][k] = {"status": "auto", "fit": sc["fit"], "at": now, "title": j["title"], "company": j.get("company")}
+    if scores:
+        update_state(mutate, f"score unscored: {len(scores)}")
+    return sum(1 for v in scores.values() if "fit" in v), sum(1 for v in scores.values() if "scoreError" in v)
+
+
 def search_core(kw, hours, batch, report, prefs=None):
     """One keyword, no Streamlit calls (runs in a background thread). report(phase, **extra) updates the live view."""
     days = hours // 24 if hours in (24, 48, 72) else 7
@@ -1415,6 +1449,12 @@ def inbox_body():
     n_new, n_hi = sum(1 for j in opn if is_new(j)), sum(1 for j in opn if (j.get("fit") or 0) >= 80)
     st.markdown(f"<div class='sub'><b>{len(opn)}</b> פתוחות · <b>{n_new}</b> חדשות · <b>{n_hi}</b> מעל 80 · נשלחו היום <b>{sent_today(s)}</b>"
                 + (f" · {len(hidden)} מוסתרות לפי עמוד הסינון" if hidden else "") + "</div>", unsafe_allow_html=True)
+    n_un = len(unscored(s))
+    if n_un and st.button(f"דרג {n_un} משרות בלי ציון (Job Alerts)", icon=":material/grading:", key="score_unscored"):
+        with st.spinner("מדרג…"):
+            ok, bad = score_unscored(s)
+        st.toast(f"דורגו {ok}" + (f" · {bad} נכשלו" if bad else ""))
+        st.rerun()
     src_opts = sorted({x for j in opn for x in j.get("boards", [])})
     src_n = {x: sum(1 for j in opn if x in j.get("boards", [])) for x in src_opts}
     if "f_src" in st.session_state:  # a source with no open jobs left must not stay selected
