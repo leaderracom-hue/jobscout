@@ -3862,6 +3862,7 @@ def page_content():
             text = content_file(it["text"]).decode("utf-8")
             text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # site frontmatter
             text = re.sub(r"^!\[.*$|^<!--.*-->$", "", text, flags=re.M)  # image is shown on the left; cta marker
+            text = text.replace("\n", "  \n")  # LinkedIn posts are plain text: keep every line break
             with right.container(height=520):
                 st.markdown(f"<div dir='ltr' style='text-align:left'>\n\n{text}\n\n</div>", unsafe_allow_html=True)
             note = st.text_area("מה לתקן?", key=f"cnote_{cid}", placeholder="כתוב כאן מה לשנות ואז לחץ תקן")
