@@ -107,3 +107,41 @@ export function companyBlocked(j, archive = {}) {
 export function blockedQueueKeys(s, now = Date.now()) {
   return Object.keys(s.queue || {}).filter(k => s.jobs?.[k] && !s.archive?.[k] && decide(s.jobs[k], { now, archive: s.archive }).blocked);
 }
+
+// ---- LinkedIn Job Alerts by email (Assaf 02 Dec) ----
+// The email gives title, company, city and the job id; no JD, no post date. Discovery only:
+// new jobs then get one passive LinkedIn page view (VIEW_GAP_MS apart) to read the JD, date, Easy Apply, poster.
+export const DAILY_CAP = 25;              // Assaf 02 Dec: max 25 CVs a day, all routes together
+export const VIEW_GAP_MS = 5 * 60e3;      // page views only (no apply, no invite); actions keep the 45-min gap
+export const ALERT_WINDOW_MS = 48 * 3600e3;
+
+const TAG = /^(this company is actively hiring|actively recruiting|fast growing|\d+ (connections?|school alumn?i?)|be an early applicant|easy apply|promoted|.*starting at \$)/i;
+export function parseAlertEmail(text) {
+  const out = [], parts = String(text || "").split(/View job: https:\/\/www\.linkedin\.com\/comm\/jobs\/view\/(\d+)/);
+  for (let i = 1; i < parts.length; i += 2) {
+    let seg = parts[i - 1].split(/-{10,}/).pop();
+    seg = seg.split(/\n(?=[^\n]*(new jobs? match|job alert for|<strong|Edit alert|See all jobs))[^\n]*\n/i).pop();
+    const lines = seg.split("\n").map(l => l.replace(/<[^>]+>/g, "").trim()).filter(l => l && !TAG.test(l) && !/^(see all jobs|edit alert|new jobs from|your job alert|\d+ new jobs?)/i.test(l) && !/^https?:/.test(l));
+    if (lines.length >= 3) out.push({ liId: parts[i], title: lines[0], company: lines[1], location: lines[2] });
+  }
+  return out;
+}
+
+export const jobKey = j => cnorm(j.company).slice(0, 10) + "|" + cnorm(j.title).slice(0, 24); // = core/rules.py key_of
+
+// emails: [{ date (ISO), body }] → new Israel jobs from the last 48h that the dashboard has never seen
+export function alertJobs(emails, s, now = Date.now()) {
+  const seenIds = new Set(Object.values(s.jobs || {}).map(j => String(j.url || "").match(/jobs\/view\/(\d+)/)?.[1]).filter(Boolean));
+  const seenKeys = new Set([...Object.keys(s.jobs || {}), ...Object.keys(s.archive || {})]);
+  const out = new Map();
+  for (const e of emails) {
+    if (now - new Date(e.date).getTime() > ALERT_WINDOW_MS) continue;
+    for (const j of parseAlertEmail(e.body)) {
+      const key = jobKey(j);
+      if (seenIds.has(j.liId) || seenKeys.has(key) || out.has(key)) continue;
+      if (JERUSALEM.test(j.location) || !ISRAEL.test(j.location)) continue;
+      out.set(key, { key, ...j, url: `https://www.linkedin.com/jobs/view/${j.liId}/`, alertAt: e.date });
+    }
+  }
+  return [...out.values()];
+}
