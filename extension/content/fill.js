@@ -91,6 +91,15 @@
     return { done, needs, hasForm: all.some(el => el.type === "email" || el.type === "file") };
   }
 
+  // Live mode only, called by background when every field is filled and nothing is orange. Never on consent/payment pages.
+  window.JobScoutSubmit = () => {
+    if (window !== window.top && !document.querySelector("form")) return false;
+    const btn = [...document.querySelectorAll("button, input[type=submit]")].find(b => visible(b) && !b.disabled &&
+      /^\s*(submit( application)?|send( application)?|apply|הגש(\s*מועמדות)?|שלח(\s*מועמדות)?)\s*$/i.test(b.innerText || b.value || ""));
+    if (!btn) return false;
+    btn.click(); return true;
+  };
+
   window.JobScoutFill = async p => {
     let r = await fillOnce(p);
     if (!r.hasForm && window === window.top) { // many careers pages show the form only after "Apply"

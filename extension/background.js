@@ -1,6 +1,7 @@
 // background.js — opens a queued job's application page, fills it (content/fill.js, every frame), watches for the
 // "thank you" page and records the job as sent. It NEVER clicks Submit: Assaf does.
 import { loadState, updateState, loadProfile, loadCv } from "./lib/data.js";
+import { door, decide, autoQueueKeys } from "./lib/plan.js";
 
 const DAILY_CAP = 15;
 const tracked = new Map(); // tabId → { key, filled, sent }
@@ -9,29 +10,6 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => 
 
 const norm = s => String(s || "").toLowerCase().replace(/[^a-z֐-׿0-9]/g, "");
 const notify = () => chrome.runtime.sendMessage({ type: "changed" }).catch(() => {});
-
-// Assaf 18 Nov: only systems where you apply WITHOUT creating an account. Workday, iCIMS, Taleo, SuccessFactors,
-// Oracle Cloud and unknown company sites (which may hide one of those) are not opened.
-const NEEDS_ACCOUNT = /myworkdayjobs\.com|workday\.com|icims\.com|taleo\.net|successfactors|sapsf\.|oraclecloud\.com|brassring|kenexa|avature/i;
-export function door(j) {
-  const links = { ...(j.links || {}) };
-  const urls = [links.apply, links.careers, ...Object.values(links), j.url].filter(Boolean);
-  if (urls.some(u => NEEDS_ACCOUNT.test(u))) return null;
-  for (const u of urls) {
-    if (/greenhouse\.io/.test(u)) return { kind: "greenhouse", url: u };
-    if (/jobs\.(eu\.)?lever\.co\//.test(u)) return { kind: "lever", url: u.replace(/\/(apply)?\/?(\?.*)?$/, "") + "/apply" };
-    if (/jobs\.ashbyhq\.com\//.test(u)) return { kind: "ashby", url: u.replace(/\/(application)?\/?(\?.*)?$/, "") + "/application" };
-    if (/comeet\.(com|co)\/jobs\//.test(u)) return { kind: "comeet", url: u };
-    if (/apply\.workable\.com\//.test(u)) return { kind: "workable", url: u };
-    if (/jobs\.smartrecruiters\.com\//.test(u)) return { kind: "smartrecruiters", url: u };
-    if (/\.careers\.hibob\.com|\.teamtailor\.com|\.recruitee\.com|\.bamboohr\.com\/careers|\.breezy\.hr|\.jobs\.personio\./.test(u)) return { kind: "no-account-ats", url: u };
-  }
-  // a company's own careers page counts only when it embeds Comeet (coref=…) or Greenhouse (gh_jid=…)
-  for (const u of [links.careers, links.apply].filter(Boolean))
-    if (/[?&]coref=|comeet/i.test(u)) return { kind: "comeet", url: u };
-    else if (/[?&]gh_jid=/.test(u)) return { kind: "greenhouse", url: u };
-  return null; // LinkedIn / Drushim / AllJobs only, or a site that may require an account
-}
 
 async function setQueue(key, status, note = "") {
   await updateState(s => { (s.queue ||= {})[key] = { ...(s.queue[key] || {}), status, note, at: new Date().toISOString() }; }, `extension ${status}: ${key}`);
@@ -66,7 +44,11 @@ async function fillTab(tabId) {
   const done = results.flatMap(r => r.result?.done || []), needs = results.flatMap(r => r.result?.needs || []);
   t.result = { done, needs };
   if (!done.length) await setQueue(t.key, "needs_you", "לא מצאתי טופס בדף. מלא ידנית או דלג");
-  else await setQueue(t.key, "ready", needs.length ? `חסר: ${needs.slice(0, 4).join(" · ")}` : "הכל מולא. בדוק ולחץ שלח");
+  else if (!needs.length && (await chrome.storage.local.get("mode")).mode === "live") {
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => window.JobScoutSubmit?.() });
+    await setQueue(t.key, "submitting", "מצב מלא: נלחץ שלח, מחכה לדף תודה");
+  }
+  else await setQueue(t.key, "ready", needs.length ? `חסר: ${needs.slice(0, 4).join(" · ")}` : "הכל מולא. מצב יבש: בדוק ולחץ שלח");
 }
 
 async function watch(tabId) {
@@ -104,7 +86,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return { ok: true };
     }
     if (msg.type === "queue") {
-      const { s } = await loadState();
+      let { s } = await loadState();
+      const add = autoQueueKeys(s);
+      if (add.length) s = await updateState(st => { for (const [k, route] of add) (st.queue ||= {})[k] ||= { status: "queued", auto: true, route, at: new Date().toISOString() }; }, `extension auto-queue ${add.length} (fit >= 70)`);
       const q = s.queue || {};
       const jobs = Object.entries(q).filter(([k]) => !s.archive[k] && s.jobs[k]).map(([k, v]) => ({ ...s.jobs[k], key: k, q: v, door: door(s.jobs[k])?.kind || null }));
       const today = new Date().toISOString().slice(0, 10);

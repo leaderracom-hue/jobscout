@@ -1,17 +1,18 @@
 // sidepanel.js — the send queue from the data repo, one "Open & fill" button per job. Submit stays with Assaf.
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m]));
-const STATUS = { queued: "ממתין", ready: "מולא · ממתין שתלחץ שלח", needs_you: "צריך אותך", unsupported: "אתר שעוד לא נתמך", skipped: "נסגר בלי שליחה", failed: "נכשל" };
+const STATUS = { queued: "ממתין", ready: "מולא · ממתין שתלחץ שלח", needs_you: "צריך אותך", unsupported: "אתר שעוד לא נתמך", skipped: "נסגר בלי שליחה", failed: "נכשל", submitting: "נשלח, מחכה לאישור האתר" };
 const DOOR = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", comeet: "Comeet", workable: "Workable", smartrecruiters: "SmartRecruiters", "no-account-ats": "מערכת בלי הרשמה" };
 const send = msg => chrome.runtime.sendMessage(msg);
 
 async function loadSettings() {
-  const s = await chrome.storage.local.get(["ghToken", "ghRepo"]);
+  const s = await chrome.storage.local.get(["ghToken", "ghRepo", "mode"]);
+  $("mode").value = s.mode || "dry";
   $("tok").value = s.ghToken || ""; $("repo").value = s.ghRepo || "leaderracom-hue/jobscout-data";
   if (!s.ghToken) $("settings").open = true;
 }
 $("save").onclick = async () => {
-  await chrome.storage.local.set({ ghToken: $("tok").value.trim(), ghRepo: $("repo").value.trim() || "leaderracom-hue/jobscout-data" });
+  await chrome.storage.local.set({ ghToken: $("tok").value.trim(), ghRepo: $("repo").value.trim() || "leaderracom-hue/jobscout-data", mode: $("mode").value });
   $("saved").textContent = "נשמר"; setTimeout(() => $("saved").textContent = "", 2000); render();
 };
 $("refresh").onclick = () => render();
@@ -24,7 +25,7 @@ function card(j) {
       <div><div class="t"><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></div>
       <div class="small muted">${esc(j.company || "—")} · ${esc(DOOR[j.door] || "אין דף הגשה בלי הרשמה")}</div></div></div>
     <div><span class="status s-${st}">${STATUS[st] || st}${j.q?.note ? " · " + esc(j.q.note) : ""}</span></div>
-    <div class="small muted">קו"ח: ${esc(j.cv || "—")}</div>
+    <div class="small muted">קו"ח: ${esc(j.cv || "—")}${j.q?.auto ? " · נכנס אוטומטית (70+)" : ""}${j.q?.route === "easy_apply" ? " · Easy Apply" : ""}</div>
     <div class="acts">
       <button class="primary" data-act="open" ${j.door ? "" : "disabled"}>פתח ומלא</button>
       <button data-act="sentByHand">שלחתי ידנית</button>
