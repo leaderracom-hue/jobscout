@@ -29,7 +29,8 @@ export async function loadState() {
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   const m = await r.json();
   const text = m.content ? b64decode(m.content) : await (await gh("state.json", {}, true)).text();
-  return { s: JSON.parse(text), sha: m.sha };
+  const s = JSON.parse(text); s.jobs ||= {}; s.archive ||= {}; // state.json may lack these keys
+  return { s, sha: m.sha };
 }
 
 export async function updateState(mutate, message) {
