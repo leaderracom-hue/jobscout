@@ -177,6 +177,22 @@ async function openAndFill(key) {
   return { kind: d.kind, url: d.url };
 }
 
+// 02 Dec: semi-manual — Assaf opens the page himself, the panel fills it; never submits.
+async function fillHere() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab?.url?.startsWith("http")) throw new Error("פתח קודם את דף ההגשה");
+  const { s } = await loadState();
+  const host = u => { try { return new URL(u).host + new URL(u).pathname.replace(/\/$/, ""); } catch { return ""; } };
+  const here = host(tab.url);
+  const [key, j] = Object.entries(s.jobs).find(([, j]) => [j.url, j.applyUrl, ...Object.values(j.links || {})].some(u => u && host(u) === here)) || [];
+  const profile = await loadProfile();
+  const cvB64 = j?.cv ? await loadCv(j.lang === "he" ? "he" : "en", j.cv) : null;
+  tracked.set(tab.id, { key, manual: true, filled: false, sent: false, payload: { profile, cv: cvB64 ? { name: j.cv, b64: cvB64 } : null, lang: j?.lang || "en", job: { title: j?.title || "", company: j?.company || "" } } });
+  await fillTab(tab.id);
+  const r = tracked.get(tab.id).result;
+  return { job: j ? `${j.title} · ${j.company}` : "", cv: !!cvB64, done: r.done.length, needs: r.needs };
+}
+
 async function fillTab(tabId) {
   const t = tracked.get(tabId); if (!t || t.filled) return;
   t.filled = true;
@@ -185,6 +201,7 @@ async function fillTab(tabId) {
   const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: p => window.JobScoutFill(p), args: [t.payload] });
   const done = results.flatMap(r => r.result?.done || []), needs = results.flatMap(r => r.result?.needs || []);
   t.result = { done, needs };
+  if (t.manual) return;
   if (!done.length) await setQueue(t.key, "needs_you", "לא מצאתי טופס בדף. מלא ידנית או דלג");
   else if (!needs.length && (await chrome.storage.local.get("mode")).mode === "live") {
     await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => window.JobScoutSubmit?.() });
@@ -229,7 +246,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     if (msg.type === "confirmed" && sender.tab && tracked.has(sender.tab.id)) {
       const t = tracked.get(sender.tab.id);
-      if (!t.sent) { t.sent = true; await markSent(t.key); }
+      if (!t.sent && t.key) { t.sent = true; await markSent(t.key); }
       return { ok: true };
     }
     if (msg.type === "queue") { return { ok: false, error: "הסוכן עצור" };
@@ -247,6 +264,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === "run") { await chrome.storage.local.set({ running: true }); await nextEasy(); notify(); return { ok: true }; }
     if (msg.type === "stop") { await chrome.storage.local.set({ running: false }); await chrome.alarms.clear("li-next"); notify(); return { ok: true }; }
     if (msg.type === "open") return await openAndFill(msg.key);
+    if (msg.type === "fillHere") return await fillHere();
     if (msg.type === "alerts") return await scanAlerts();
     if (msg.type === "remove") { await updateState(s => { if (s.queue) delete s.queue[msg.key]; }, `extension remove from queue: ${msg.key}`); notify(); return { ok: true }; }
     if (msg.type === "sentByHand") { await markSent(msg.key, "assaf"); return { ok: true }; }

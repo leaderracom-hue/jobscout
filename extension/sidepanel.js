@@ -17,6 +17,12 @@ $("save").onclick = async () => {
   $("saved").textContent = "נשמר"; setTimeout(() => $("saved").textContent = "", 2000); render();
 };
 $("refresh").onclick = () => render();
+$("fillHere").onclick = async () => {
+  $("fillHere").disabled = true; $("err").textContent = "ממלא…";
+  const r = await send({ type: "fillHere" });
+  $("err").textContent = r?.error || (r?.done ? `מולאו ${r.done} שדות${r.job ? " · " + r.job : " · משרה לא מזוהה במאגר"}${r.cv ? "" : " · צרף קו״ח ידנית"}${r.needs?.length ? " · חסר: " + r.needs.slice(0, 4).join(", ") : ""}. בדוק ולחץ שלח בעצמך.` : "לא מצאתי טופס בדף");
+  $("fillHere").disabled = false;
+};
 $("run").onclick = async () => { $("run").disabled = true; const r = await send({ type: $("run").dataset.running ? "stop" : "run" }); if (r?.error) $("err").textContent = r.error; $("run").disabled = false; render(); };
 
 $("scan").onclick = async () => {
