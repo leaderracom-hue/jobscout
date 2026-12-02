@@ -222,6 +222,43 @@ def ats_extra_add(found):
         time.sleep(0.8)
 
 
+# ---------------- content review (Assaf 2 Dec): drafts in the data repo, content/index.json + the files it points to ----------------
+def content_load():
+    c = SH.get("content_latest")  # GitHub serves stale reads ~60 s after a write
+    if c and time.time() - c[2] < 90:
+        return json.loads(json.dumps(c[0])), c[1]
+    r = requests.get(gh_url("content/index.json"), headers=gh_headers(), timeout=20)
+    if r.status_code == 404:
+        return [], None
+    r.raise_for_status()
+    m = r.json()
+    return json.loads(base64.b64decode(m["content"])), m["sha"]
+
+
+def content_set(cid, **fields):
+    for _ in range(4):
+        items, sha = content_load()
+        for it in items:
+            if it["id"] == cid:
+                it.update(fields)
+        body = {"message": f"content {cid}: {fields.get('status')}", "sha": sha,
+                "content": base64.b64encode(json.dumps(items, ensure_ascii=False, indent=1).encode()).decode()}
+        r = requests.put(gh_url("content/index.json"), headers=gh_headers(), json=body, timeout=30)
+        if r.status_code in (200, 201):
+            SH["content_latest"] = (items, r.json()["content"]["sha"], time.time())
+            return True
+        SH["content_latest"] = None
+        time.sleep(1.5)
+    return False
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def content_file(path):
+    r = requests.get(gh_url(path), headers=gh_headers(True), timeout=60)
+    r.raise_for_status()
+    return r.content
+
+
 def update_state(mutate, message):
     """Read, apply the change, write back. One writer at a time on this server (lock); retry if GitHub saw another write.
     25 Nov: GitHub returned 500 on every write for ~15 minutes. Server errors are now retried with growing waits (about 45 s in
@@ -3803,6 +3840,45 @@ def page_bdr():
              {"camps": campaigns, "leads": leads, "replies": replies})
 
 
+CONTENT_STATUS = {"pending": "⏳ ממתין לאישור", "approved": "✅ אושר", "fix": "✏️ לתיקון"}
+
+
+def page_content():
+    st.title("יצירת תוכן")
+    items, _ = content_load()
+    if not items:
+        st.info("אין תוכן שממתין לאישור.")
+        return
+    for it in reversed(items):
+        cid, status = it["id"], it.get("status", "pending")
+        with st.container(border=True):
+            st.subheader(it["title"])
+            st.caption(f"{it.get('channel', '')} · {it.get('created', '')} · {CONTENT_STATUS.get(status, status)}")
+            if it.get("note"):
+                st.info(f"הערה לתיקון: {it['note']}", icon="✏️")
+            left, right = st.columns([2, 3])
+            if it.get("image"):
+                left.image(content_file(it["image"]), width="stretch")
+            text = content_file(it["text"]).decode("utf-8")
+            text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # site frontmatter
+            text = re.sub(r"^!\[.*$|^<!--.*-->$", "", text, flags=re.M)  # image is shown on the left; cta marker
+            with right.container(height=520):
+                st.markdown(f"<div dir='ltr' style='text-align:left'>\n\n{text}\n\n</div>", unsafe_allow_html=True)
+            note = st.text_area("מה לתקן?", key=f"cnote_{cid}", placeholder="כתוב כאן מה לשנות ואז לחץ תקן")
+            a, b = st.columns(2)
+            if a.button("אשר", key=f"cok_{cid}", type="primary", width="stretch", disabled=status == "approved"):
+                if content_set(cid, status="approved", note="", decided=dt.datetime.now(IL).isoformat(timespec="minutes")):
+                    st.rerun()
+                st.info("השמירה נכשלה. נסה שוב בעוד דקה.", icon="⚠️")
+            if b.button("תקן", key=f"cfix_{cid}", width="stretch"):
+                if not note.strip():
+                    st.warning("כתוב קודם מה לתקן.")
+                elif content_set(cid, status="fix", note=note.strip(), decided=dt.datetime.now(IL).isoformat(timespec="minutes")):
+                    st.rerun()
+                else:
+                    st.info("השמירה נכשלה. נסה שוב בעוד דקה.", icon="⚠️")
+
+
 PAGES = {
     "inbox": st.Page(page_jobs, title="משרות", icon=":material/inbox:", url_path="jobs", default=True),
     "projects": st.Page(lambda: _subview("proj_view", {"res": "תוצאות", "search": "🔍 חיפוש חדש"},
@@ -3818,6 +3894,7 @@ PAGES = {
     "outreach": st.Page(page_outreach, title="פנייה ישירה", icon=":material/forward_to_inbox:", url_path="outreach"),
     "companies": st.Page(page_companies_all, title="חברות", icon=":material/apartment:", url_path="companies"),
     "stats": st.Page(page_stats, title="סטטיסטיקה", icon=":material/insights:", url_path="stats"),
+    "content": st.Page(page_content, title="יצירת תוכן", icon=":material/edit_note:", url_path="content"),
 }
 nav = st.navigation(list(PAGES.values()), position="sidebar")
 with st.sidebar:
