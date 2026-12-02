@@ -1,9 +1,8 @@
 // background.js — opens a queued job's application page, fills it (content/fill.js, every frame), watches for the
 // "thank you" page and records the job as sent. It NEVER clicks Submit: Assaf does.
 import { loadState, updateState, loadProfile, loadCv } from "./lib/data.js";
-import { door, decide, autoQueueKeys, blockedQueueKeys, linkedinWait, LINKEDIN_GAP_MS, contactPlan } from "./lib/plan.js";
+import { door, decide, autoQueueKeys, blockedQueueKeys, linkedinWait, LINKEDIN_GAP_MS, contactPlan, DAILY_CAP, VIEW_GAP_MS, alertJobs } from "./lib/plan.js";
 
-const DAILY_CAP = 15;
 const tracked = new Map(); // tabId → { key, filled, sent }
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -16,7 +15,7 @@ async function setQueue(key, status, note = "") {
   notify();
 }
 
-const sentTodayOf = s => { const today = new Date().toISOString().slice(0, 10); return Object.values(s.archive).filter(a => a.status === "sent" && ["agent", "extension"].includes(a.by) && String(a.at).startsWith(today)).length; };
+const sentTodayOf = s => { const today = new Date().toISOString().slice(0, 10); return Object.values(s.archive).filter(a => a.status === "sent" && String(a.at).startsWith(today)).length; };
 
 // LinkedIn Easy Apply: one job, then the next only after 45 min (chrome.alarms survives the worker sleeping)
 async function openEasyApply(key) {
@@ -108,7 +107,57 @@ async function nextEasy() {
   } catch (e) { if (!follow && !invite) await setQueue(next[0], "failed", String(e.message).slice(0, 120)); }
   chrome.alarms.create("li-next", { when: Date.now() + LINKEDIN_GAP_MS + 5000 });
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "li-next") nextEasy().catch(() => {}); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "li-next") nextEasy().catch(() => {}); if (a.name === "li-view") nextView().catch(() => {}); });
+
+// ── LinkedIn Job Alerts (Assaf 02 Dec): Gmail (Apps Script) → new Israel jobs of the last 48h → dashboard → one passive page view each ──
+async function scanAlerts() {
+  const { alertsUrl } = await chrome.storage.local.get("alertsUrl");
+  if (!alertsUrl) throw new Error("חסר קישור Apps Script בהגדרות");
+  const r = await fetch(alertsUrl, { credentials: "include" });
+  if (!r.ok) throw new Error(`Apps Script ${r.status}`);
+  const { emails = [] } = await r.json().catch(() => { throw new Error("Apps Script לא החזיר JSON (בדוק שהפריסה היא Web app, Only myself)"); });
+  const { s } = await loadState();
+  const fresh = alertJobs(emails, s);
+  const now = new Date().toISOString();
+  if (fresh.length) await updateState(st => {
+    for (const j of fresh) st.jobs[j.key] ||= { key: j.key, title: j.title, company: j.company, location: j.location, url: j.url, boards: ["linkedin"],
+      kws: ["job-alert"], foundAt: now, alertAt: j.alertAt, easyApply: false, needsView: true };
+  }, `job alerts: +${fresh.length}`);
+  await nextView();
+  notify();
+  return { emails: emails.length, added: fresh.length };
+}
+async function nextView() {
+  const { s } = await loadState();
+  const k = Object.keys(s.jobs).find(k => s.jobs[k].needsView && !s.archive[k]);
+  if (!k) return;
+  const { lastViewAt = 0 } = await chrome.storage.local.get("lastViewAt");
+  const wait = lastViewAt + VIEW_GAP_MS - Date.now();
+  if (wait > 0) { chrome.alarms.create("li-view", { when: Date.now() + wait + 2000 }); return; }
+  await chrome.storage.local.set({ lastViewAt: Date.now() });
+  const tab = await chrome.tabs.create({ url: s.jobs[k].url, active: false });
+  tracked.set(tab.id, { key: k, view: true, filled: false, sent: true });
+  chrome.alarms.create("li-view", { when: Date.now() + VIEW_GAP_MS + 2000 });
+}
+async function runViewTab(tabId) {
+  const t = tracked.get(tabId); if (!t || t.filled) return;
+  t.filled = true;
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/jobview.js"] });
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => window.JobScoutReadJob() });
+  const v = r?.result || {};
+  const now = new Date().toISOString();
+  await updateState(st => {
+    const j = st.jobs[t.key]; if (!j) return;
+    delete j.needsView;
+    Object.assign(j, { desc: v.desc || "", easyApply: !!v.easyApply, viewedAt: now }, v.poster ? { poster: v.poster.slice(0, 80) } : {},
+      v.hoursAgo != null ? { posted: new Date(Date.now() - v.hoursAgo * 3600e3).toISOString().slice(0, 10), postedAgo: v.postedAgo } : {});
+    // Assaf 02 Dec: only jobs from the last 48h, and never a closed one
+    if (v.closed || (v.hoursAgo != null && v.hoursAgo > 48))
+      st.archive[t.key] = { status: "auto", reason: v.closed ? "closed" : "old", note: v.closed ? "לא מקבלים מועמדויות" : `פורסם לפני ${v.postedAgo}`, at: now, title: j.title, company: j.company };
+  }, `job alert viewed: ${t.key}`);
+  notify();
+  setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 1500);
+}
 
 async function openAndFill(key) {
   const { s } = await loadState();
@@ -161,6 +210,7 @@ async function markSent(key, by = "extension") {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "complete" || !tracked.has(tabId)) return;
   const t = tracked.get(tabId);
+  if (t.view) { if (!t.filled) runViewTab(tabId).catch(() => {}); return; }
   if (t.outreach) { if (!t.filled) runOutreachTab(tabId).catch(e => setOutreach(t.key, { status: "needs_you", note: String(e.message).slice(0, 120) })); return; }
   if (t.easy) { if (!t.filled) runEasyTab(tabId).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120))); return; }
   if (!t.filled) fillTab(tabId).then(() => watch(tabId)).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120)));
@@ -170,7 +220,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 chrome.tabs.onRemoved.addListener(tabId => {
   const t = tracked.get(tabId); if (!t) return;
   tracked.delete(tabId);
-  if (!t.sent && !t.outreach) setQueue(t.key, "skipped", "נסגר בלי שליחה").catch(() => {});
+  if (!t.sent && !t.outreach && !t.view) setQueue(t.key, "skipped", "נסגר בלי שליחה").catch(() => {});
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -190,11 +240,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const q = s.queue || {};
       const jobs = Object.entries(q).filter(([k]) => !s.archive[k] && s.jobs[k]).map(([k, v]) => ({ ...s.jobs[k], key: k, q: v, door: door(s.jobs[k])?.kind || null }));
       const { running } = await chrome.storage.local.get("running");
-      return { jobs, sentToday: sentTodayOf(s), cap: DAILY_CAP, running: !!running, linkedinWaitMin: Math.ceil(linkedinWait({ lastLinkedInAt: s.linkedinLastAt }) / 60e3) };
+      return { jobs, sentToday: sentTodayOf(s), cap: DAILY_CAP, running: !!running, toView: Object.keys(s.jobs).filter(k => s.jobs[k].needsView && !s.archive[k]).length, linkedinWaitMin: Math.ceil(linkedinWait({ lastLinkedInAt: s.linkedinLastAt }) / 60e3) };
     }
     if (msg.type === "run") { await chrome.storage.local.set({ running: true }); await nextEasy(); notify(); return { ok: true }; }
     if (msg.type === "stop") { await chrome.storage.local.set({ running: false }); await chrome.alarms.clear("li-next"); notify(); return { ok: true }; }
     if (msg.type === "open") return await openAndFill(msg.key);
+    if (msg.type === "alerts") return await scanAlerts();
     if (msg.type === "remove") { await updateState(s => { if (s.queue) delete s.queue[msg.key]; }, `extension remove from queue: ${msg.key}`); notify(); return { ok: true }; }
     if (msg.type === "sentByHand") { await markSent(msg.key, "assaf"); return { ok: true }; }
     return { error: "unknown message" };

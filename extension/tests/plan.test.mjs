@@ -72,3 +72,59 @@ test("role filter: no VP; people management is judged from the JD, not the title
   assert.equal(r({ title: "Product Manager AI" }), "easy_apply");
   assert.equal(r({ title: "Marketing Automation Manager", description: pad }), "easy_apply");
 });
+
+test("job alerts email: parse, Israel only, 48h, never twice", async () => {
+  const { parseAlertEmail, alertJobs } = await import("../lib/plan.js");
+  const body = `Your job alert for ai builder in Tel Aviv-Yafo
+12 new jobs match your preferences.
+
+AI Data Lead
+OurRitual
+Tel Aviv-Yafo
+Fast growing
+View job: https://www.linkedin.com/comm/jobs/view/4471487124/?trackingId=x
+
+---------------------------------------------------------
+
+Sr. AI Engineer
+PayPal
+Tel Aviv-Yafo
+
+1 connection
+View job: https://www.linkedin.com/comm/jobs/view/4480168028/?x
+
+---------------------------------------------------------
+
+AI Builder
+Antidote
+New York, NY
+View job: https://www.linkedin.com/comm/jobs/view/111/?x
+
+---------------------------------------------------------
+
+Data PM
+Gov
+Jerusalem, Israel
+View job: https://www.linkedin.com/comm/jobs/view/222/?x
+
+See all jobs on LinkedIn: https://x
+New jobs from your other alerts
+
+<strong class="font-bold">marketing automation</strong>
+
+PMM - Lifecycle & GTM
+airSlate
+Tel Aviv-Yafo
+
+This company is actively hiring
+View job: https://www.linkedin.com/comm/jobs/view/4471948161/?x`;
+  const p = parseAlertEmail(body);
+  assert.deepEqual(p.map(j => j.title), ["AI Data Lead", "Sr. AI Engineer", "AI Builder", "Data PM", "PMM - Lifecycle & GTM"]);
+  assert.deepEqual(p[4], { liId: "4471948161", title: "PMM - Lifecycle & GTM", company: "airSlate", location: "Tel Aviv-Yafo" });
+  const fresh = new Date(NOW - 3600e3).toISOString(), old = new Date(NOW - 50 * 3600e3).toISOString();
+  const s = { jobs: { k: { url: "https://www.linkedin.com/jobs/view/4480168028/" } }, archive: {} };
+  const got = alertJobs([{ date: fresh, body }, { date: fresh, body }], s, NOW);
+  assert.deepEqual(got.map(j => j.title), ["AI Data Lead", "PMM - Lifecycle & GTM"]); // PayPal seen, NY abroad, Jerusalem, dup email
+  assert.equal(got[0].url, "https://www.linkedin.com/jobs/view/4471487124/");
+  assert.equal(alertJobs([{ date: old, body }], { jobs: {}, archive: {} }, NOW).length, 0);           // older than 48h
+});
