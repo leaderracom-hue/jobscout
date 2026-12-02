@@ -1,7 +1,7 @@
 // background.js — opens a queued job's application page, fills it (content/fill.js, every frame), watches for the
 // "thank you" page and records the job as sent. It NEVER clicks Submit: Assaf does.
 import { loadState, updateState, loadProfile, loadCv } from "./lib/data.js";
-import { door, decide, autoQueueKeys, blockedQueueKeys, linkedinWait, LINKEDIN_GAP_MS } from "./lib/plan.js";
+import { door, decide, autoQueueKeys, blockedQueueKeys, linkedinWait, LINKEDIN_GAP_MS, contactPlan } from "./lib/plan.js";
 
 const DAILY_CAP = 15;
 const tracked = new Map(); // tabId → { key, filled, sent }
@@ -47,16 +47,65 @@ async function runEasyTab(tabId) {
   else await setQueue(t.key, res.status === "dry_ready" ? "ready" : "needs_you", res.note || "");
 }
 
+// ── Outreach to the job poster, only after a send (Assaf 02 Dec): find → invite with note → after accept, one message ──
+async function setOutreach(key, patch) {
+  await updateState(s => { (s.outreach ||= {})[key] = { ...(s.outreach[key] || {}), ...patch, at: new Date().toISOString() }; }, `outreach ${patch.status || ""}: ${key}`);
+  notify();
+}
+async function openOutreach(key, kind) {
+  const { s } = await loadState();
+  const o = s.outreach[key];
+  await updateState(st => { st.linkedinLastAt = new Date().toISOString(); }, `linkedin ${kind}: ${key}`);
+  const url = kind === "find" ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${o.name} ${o.company || ""}`)}` : `https://www.linkedin.com${o.path}`;
+  const tab = await chrome.tabs.create({ url, active: false });
+  tracked.set(tab.id, { key, outreach: kind, filled: false, sent: false });
+}
+async function runOutreachTab(tabId) {
+  const t = tracked.get(tabId); if (!t || t.filled) return;
+  t.filled = true;
+  const { s } = await loadState(); const o = s.outreach[t.key];
+  const { mode } = await chrome.storage.local.get("mode");
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/connect.js"] });
+  const call = (func, arg) => chrome.scripting.executeScript({ target: { tabId }, func, args: [arg] }).then(([r]) => r?.result || { status: "needs_you", note: "אין תשובה" });
+  const close = () => setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 3000);
+  if (t.outreach === "find") {
+    const r = await call(a => window.JobScoutFindPerson(a), { name: o.name, company: o.company });
+    if (r.none) { await setOutreach(t.key, { status: "none", note: "לא נמצא פרופיל עם שם + חברה תואמים" }); close(); return; }
+    await setOutreach(t.key, { path: r.path });
+    t.outreach = "connect"; t.filled = false; t.sent = true; // same tab moves on to the profile; not a new LinkedIn action
+    await chrome.tabs.update(tabId, { url: `https://www.linkedin.com${r.path}` });
+    return;
+  }
+  if (t.outreach === "connect") {
+    const r = await call(a => window.JobScoutConnect(a), { name: o.name, note: o.connect, mode: mode || "dry" });
+    const status = r.status === "sent" || r.status === "already" ? "invited" : r.status === "dry_ready" ? "dry_ready" : "needs_you";
+    await setOutreach(t.key, { status, note: r.note || "", invitedAt: status === "invited" ? new Date().toISOString() : undefined });
+  } else {
+    const r = await call(a => window.JobScoutFollowUp(a), { name: o.name, text: o.followUp, mode: mode || "dry" });
+    if (r.status === "not_connected") await setOutreach(t.key, { status: "invited", checkedAt: new Date().toISOString() });
+    else await setOutreach(t.key, { status: r.status === "sent" ? "done" : r.status === "dry_ready" ? "dry_ready" : "needs_you", note: r.note || "" });
+  }
+  close();
+}
+
 async function nextEasy() {
   const { running } = await chrome.storage.local.get("running");
   if (!running) return;
   const { s } = await loadState();
   const wait = linkedinWait({ lastLinkedInAt: s.linkedinLastAt });
   if (wait > 0) { chrome.alarms.create("li-next", { when: Date.now() + wait + 5000 }); return; }
+  const day = Date.now() - 864e5, O = Object.entries(s.outreach || {});
+  // order: follow-up to an accepted invite → new invite → next Easy Apply. All share the one 45-min LinkedIn gap.
+  const follow = O.find(([, o]) => o.status === "invited" && new Date(o.invitedAt) < day && !(new Date(o.checkedAt) > day));
+  const invite = O.find(([, o]) => o.status === "find");
   const next = Object.entries(s.queue || {}).filter(([k, q]) => q.route === "easy_apply" && q.status === "queued" && s.jobs[k] && !s.archive[k])
     .sort(([a], [b]) => (s.jobs[b].fit ?? 0) - (s.jobs[a].fit ?? 0))[0];
-  if (!next) { await chrome.storage.local.set({ running: false }); notify(); return; }
-  try { await openEasyApply(next[0]); } catch (e) { await setQueue(next[0], "failed", String(e.message).slice(0, 120)); }
+  if (!follow && !invite && !next) { await chrome.storage.local.set({ running: false }); notify(); return; }
+  try {
+    if (follow) await openOutreach(follow[0], "followup");
+    else if (invite) await openOutreach(invite[0], "find");
+    else await openEasyApply(next[0]);
+  } catch (e) { if (!follow && !invite) await setQueue(next[0], "failed", String(e.message).slice(0, 120)); }
   chrome.alarms.create("li-next", { when: Date.now() + LINKEDIN_GAP_MS + 5000 });
 }
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "li-next") nextEasy().catch(() => {}); });
@@ -102,6 +151,8 @@ async function markSent(key, by = "extension") {
   await updateState(s => {
     const j = s.jobs[key] || {};
     s.archive[key] = { status: "sent", by, at: now, route: s.queue?.[key]?.route || decide(j, {}).route, title: j.title, company: j.company, urls: Object.values(j.links || { x: j.url }) };
+    const route = s.archive[key].route, c = contactPlan(j);
+    if (c && ["easy_apply", "career"].includes(route) && !s.outreach?.[key]) (s.outreach ||= {})[key] = { ...c, company: j.company, status: "find", at: now };
     if (s.queue) delete s.queue[key];
   }, `${by} sent: ${key}`);
   notify();
@@ -110,6 +161,7 @@ async function markSent(key, by = "extension") {
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (info.status !== "complete" || !tracked.has(tabId)) return;
   const t = tracked.get(tabId);
+  if (t.outreach) { if (!t.filled) runOutreachTab(tabId).catch(e => setOutreach(t.key, { status: "needs_you", note: String(e.message).slice(0, 120) })); return; }
   if (t.easy) { if (!t.filled) runEasyTab(tabId).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120))); return; }
   if (!t.filled) fillTab(tabId).then(() => watch(tabId)).catch(e => setQueue(t.key, "failed", String(e.message).slice(0, 120)));
   else watch(tabId); // after a navigation (often the thank-you page)
@@ -118,7 +170,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 chrome.tabs.onRemoved.addListener(tabId => {
   const t = tracked.get(tabId); if (!t) return;
   tracked.delete(tabId);
-  if (!t.sent) setQueue(t.key, "skipped", "נסגר בלי שליחה").catch(() => {});
+  if (!t.sent && !t.outreach) setQueue(t.key, "skipped", "נסגר בלי שליחה").catch(() => {});
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
