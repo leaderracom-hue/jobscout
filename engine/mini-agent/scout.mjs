@@ -30,7 +30,7 @@ const HE = flag("he", entry.he || "");
 const LOC = flag("loc", "all");
 const DAYS = +flag("days", 7);
 const ROWS = +flag("rows", 30);
-const ROWS_DEFAULT = { linkedin: 35, alljobs: 25, jobmaster: 35, indeed: 70 }; // 29 Nov (cost): 91% of pulled jobs were already known (35.6 found vs 3.2 new per keyword); newest-first, so the cut drops old rows // 19 Nov: JobMaster 40 -> 70 (79% of its 40+ jobs get sent) // Assaf 12 Nov: 70 per board; 18 Nov: AllJobs 40 (70 + full details never finished), JobMaster 40
+const ROWS_DEFAULT = { linkedin: 70, alljobs: 25, jobmaster: 35, indeed: 70 }; // 29 Nov (cost): 91% of pulled jobs were already known (35.6 found vs 3.2 new per keyword); newest-first, so the cut drops old rows // 19 Nov: JobMaster 40 -> 70 (79% of its 40+ jobs get sent) // Assaf 12 Nov: 70 per board; 18 Nov: AllJobs 40 (70 + full details never finished), JobMaster 40
 const R = b => (flag("rows", false) ? ROWS : ROWS_DEFAULT[b] || ROWS);
 const BOARDS_ASKED = String(flag("free", false) ? "drushim,careers" : flag("boards", "linkedin,drushim,alljobs,jobmaster,careers")).split(",").map(s => s.trim()).filter(Boolean);
 const BOARDS = BOARDS_ASKED.filter(b => !["drushim", "alljobs", "jobmaster", "drushimapify", "indeed"].includes(b) || String(flag("regions", "IL")).toUpperCase().includes("IL")) // Israeli boards only when Israel is selected
