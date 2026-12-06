@@ -217,7 +217,7 @@ for (const b of BOARDS) {
   for (const it of items) {
     const j = { board: b, ...NORM[b](it) }; j.dayOnly = /T21:59:59\.000Z$/.test(j.posted || "");
     if (!j.url || seenUrl.has(j.url)) continue; seenUrl.add(j.url);
-    if (isCyber(j, it)) { s.cyber++; continue; }                       // Assaf: never cyber / security
+    if (isCyber(j, it)) { s.cyber++; if (process.env.SCOUT_WHY) console.log(`  dropped(cyber/medical) ${b}: ${j.title} · ${j.company} · ${[it.sector, ...[].concat(it.companyIndustries || [])].join("/")}`); continue; }                       // Assaf: never cyber / security
     // Assaf 19 Nov: a job with "GTM" in the title or the description always stays (any keyword, no title/dev/QA filter); cyber, location and age still apply
     if (GTM_RX.test(j.title || "") || GTM_RX.test(j.desc || "")) j.gtm = true;
     if (!ALL_TITLES && !j.gtm && !relevant(b, j)) { s.title++; continue; }
