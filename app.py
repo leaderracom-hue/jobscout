@@ -802,7 +802,7 @@ def search_core(kw, hours, batch, report, prefs=None):
         st_["runs"] = runs
 
     update_state(mutate, f"run {kw} {hours or 'week'}h: {len(fresh)} new")
-    report("done", new=len(fresh) + len(blocked), auto=autoc.get("n", 0), usd=round(usd, 3))
+    report("done", pulled=sum(v.get("pulled", 0) for v in stats.values()), kept=len(found), known=len(found) - len(keys), new=len(fresh) + len(blocked), auto=autoc.get("n", 0), usd=round(usd, 3))
 
 
 def start_batch(kws, hours, prefs=None):
@@ -1006,7 +1006,8 @@ def batch_view(info, compact=False):
         elif v.get("phase") == "done":
             # Assaf 24 Nov: plain wording. "auto" = filtered automatically (score under MIN_FIT, abroad, cyber, blocked words)
             _n, _a = v.get("new", 0) or 0, v.get("auto") or 0
-            extra = f"{_n} משרות חדשות" + (f" · {max(_n - _a, 0)} הוצגו · {_a} סוננו (ציון מתחת ל-{MIN_FIT} / חו״ל / סייבר)" if _a else " · כולן הוצגו" if _n else "")
+            _p = v.get("pulled")
+            extra = (f"נשלפו {_p} · עברו סינון {v.get('kept')} · כבר מוכרות {v.get('known')} · " if _p is not None else "") + f"{_n} משרות חדשות" + (f" · {max(_n - _a, 0)} הוצגו · {_a} סוננו (ציון מתחת ל-{MIN_FIT} / חו״ל / סייבר)" if _a else " · כולן הוצגו" if _n else "")
         elif v.get("phase") == "error":
             extra = str(v.get("error", ""))[:80]
         rows.append({"": {"done": "✅", "error": "⚠️"}.get(v.get("phase"), "⏳"), "מילה": lbl(k), "שלב": PHASE.get(v.get("phase"), v.get("phase")), "פרטים": extra})
@@ -1233,6 +1234,8 @@ def card(j, new=False):
             if st.button("הסר", key=f"x-{k}", icon=":material/close:", type="tertiary"):
                 mark_many([k], "removed")
                 st.rerun()
+            if ck and st.button("הסר וחסום", key=f"xb-{k}", icon=":material/block:", type="tertiary", help="מסיר את המשרה ומסתיר כל משרה עתידית מהחברה"):
+                _card_menu_pick(k, j, "removed_block")
             for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
                                      ("note", "הערה אישית", ":material/chat:")):  # Assaf 29 Nov: on the card, opened in place
                 if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
