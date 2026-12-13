@@ -41,6 +41,11 @@ SAMPLE = {  # shown only while leaderra.json does not exist yet; actions on it s
          "drafts": {"messenger": {"subject": "", "body": "היי גל, ראיתי את המודעה על שיעור ניסיון ב-₪29. אוטומציה במסנג'ר יכולה לקבוע שיעור על המקום ולשלוח תזכורת. רוצה לראות איך זה ייראה אצלכם?"}}},
     ],
     "blocked": [], "runs": [], "costs": {}, "caps": {},
+    "tasks": [
+        {"id": "t1", "kind": "money", "title": "הרצת Apify: Skool AI Automation Society", "detail": "סריקת פוסטים מ-7 ימים אחרונים, עד 200 פריטים", "cost_usd": 1.2, "status": "open"},
+        {"id": "t2", "kind": "campaign", "title": "הפעלת קמפיין Smartlead עברית (טיוטה)", "detail": "ההפעלה ידנית: פתח, בדוק, הפעל, וסמן בוצע", "url": "https://app.smartlead.ai/app/email-campaigns", "status": "open"},
+        {"id": "t3", "kind": "copy", "title": "נוסח מייל ראשון למפרסמים בארה\"ב", "detail": "3 גרסאות מחכות לבחירה בתיבת הסיגנלים", "status": "open"},
+    ],
 }
 
 
@@ -285,3 +290,47 @@ def page_status(store):
         cap = float(caps.get(tool) or 0)
         st.progress(min(1.0, float(v) / cap) if cap else 0.0, text=f"{tool} · ₪{float(v):g}" + (f" מתוך ₪{cap:g}" if cap else ""))
     st.caption("תקרות יומיות (פלייבוק GPT): 40 חיפושים, 100 סיווגים, 10 העשרות בתשלום. חציית תקרה עוצרת את המקור עד מחר.")
+
+
+def page_tasks(store, apify_today):
+    """Assaf 13 Dec (approved mockup): everything waiting on him, plus today's Apify spend against the $5 cap.
+    apify_today() -> USD spent today (UTC) or None when the token or API is unavailable."""
+    data = store.get()
+    st.title("המשימות שלי")
+    _banner(store)
+    tasks = P.open_tasks(data)
+    spent = apify_today()
+    cap = P.APIFY_DAILY_CAP
+    a, b, c = st.columns(3)
+    with a.container(border=True):
+        st.markdown(f"**Apify היום** · {'—' if spent is None else f'${spent:.2f}'} מתוך ${cap:g}")
+        st.progress(0.0 if spent is None else min(1.0, spent / cap))
+    b.metric("מחכות לך", len(tasks))
+    c.metric("לידים חמים בתור", P.hot_in_queue(data, _now().date().isoformat()))
+    if spent is not None and spent >= cap:
+        st.warning("הגעת לתקרת Apify היומית. הרצות בתשלום חסומות עד מחר.", icon="⛔")
+    if not tasks:
+        st.success("אין משימות פתוחות.")
+        return
+    now = _now().strftime("%Y-%m-%d %H:%M")
+    for t in tasks:
+        kind = t.get("kind")
+        with st.container(border=True):
+            st.markdown(f"<span class='t-new'>{_e(P.TASK_KINDS.get(kind, kind))}</span> **{_e(t.get('title'))}**"
+                        f"<br><span class='sub'>{_e(t.get('detail'))}</span>", unsafe_allow_html=True)
+            if kind == "money" and t.get("cost_usd") is not None:
+                left = P.apify_allowance(spent) if spent is not None else None
+                st.caption(f"עלות משוערת ${float(t['cost_usd']):g}" + ("" if left is None else f" · נשאר היום ${left:g}"))
+            cols = st.columns([1, 1, 4])
+            tid = t.get("id")
+            if kind in ("money", "copy"):
+                over = kind == "money" and spent is not None and float(t.get("cost_usd") or 0) > P.apify_allowance(spent)
+                if cols[0].button("אשר", key=f"ldr_ta_{tid}", type="primary", disabled=over, help="חורג מהתקרה היומית" if over else None):
+                    _do(store, lambda x, tid=tid: P.resolve_task(x, tid, "approved", now), f"task approved {tid}", "אושר")
+                if cols[1].button("דחה", key=f"ldr_tr_{tid}"):
+                    _do(store, lambda x, tid=tid: P.resolve_task(x, tid, "rejected", now), f"task rejected {tid}", "נדחה")
+            else:  # campaign activation stays manual: open the tool, then mark done
+                if t.get("url"):
+                    cols[0].link_button("פתח", t["url"])
+                if cols[1].button("סמן בוצע", key=f"ldr_td_{tid}"):
+                    _do(store, lambda x, tid=tid: P.resolve_task(x, tid, "done", now), f"task done {tid}", "סומן בוצע")

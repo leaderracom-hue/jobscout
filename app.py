@@ -3940,6 +3940,17 @@ def leaderra_rewrite(lead, channel, body):
 import partners_ui as LP  # noqa: E402
 _LDR = LP.Store(leaderra_load, leaderra_update)
 
+
+@st.cache_data(ttl=300, show_spinner=False)
+def leaderra_apify_today():
+    """USD Apify spent today (UTC), for the $5/day cap on the My tasks tab; None when unavailable."""
+    try:
+        r = requests.get("https://api.apify.com/v2/users/me/usage/monthly", headers={"Authorization": "Bearer " + str(secret("APIFY_API_TOKEN"))}, timeout=10)
+        r.raise_for_status()
+        return LP.P.apify_spent_on(r.json(), dt.datetime.now(dt.timezone.utc).date().isoformat())
+    except Exception:
+        return None
+
 PAGES = {
     "inbox": st.Page(page_jobs, title="משרות", icon=":material/inbox:", url_path="jobs", default=True),
     "projects": st.Page(lambda: _subview("proj_view", {"res": "תוצאות", "search": "🔍 חיפוש חדש"},
@@ -3958,6 +3969,7 @@ PAGES = {
     "content": st.Page(page_content, title="יצירת תוכן", icon=":material/edit_note:", url_path="content"),
 }
 LDR_PAGES = [
+    st.Page(lambda: LP.page_tasks(_LDR, leaderra_apify_today), title="המשימות שלי", icon=":material/task_alt:", url_path="leaderra-tasks"),
     st.Page(lambda: LP.page_inbox(_LDR, leaderra_rewrite), title="תיבת סיגנלים", icon=":material/radar:", url_path="leaderra"),
     st.Page(lambda: LP.page_queues(_LDR), title="תורי שליחה", icon=":material/outbox:", url_path="leaderra-queues"),
     st.Page(lambda: LP.page_blocked(_LDR), title="חסומים והסרות", icon=":material/block:", url_path="leaderra-blocked"),

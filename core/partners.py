@@ -176,3 +176,36 @@ def request_enrich(data, lid, kind):
 def cost_today(data, day_iso):
     row = (data.get("costs") or {}).get(day_iso) or {}
     return round(sum(float(v or 0) for v in row.values()), 2), row
+
+
+# Assaf 13 Dec: "My tasks" tab. data["tasks"] = [{id, kind, title, detail, cost_usd, url, status, created}], written by agents/n8n.
+TASK_KINDS = {"money": "כסף", "campaign": "קמפיין", "copy": "נוסח", "code": "קוד", "hot": "חם"}
+APIFY_DAILY_CAP = 5.0  # Assaf 13 Dec: Apify spend never above $5 a day
+
+
+def open_tasks(data):
+    return [t for t in data.get("tasks") or [] if t.get("status", "open") == "open"]
+
+
+def resolve_task(data, tid, status, at):
+    if status not in ("approved", "rejected", "done"):
+        raise ValueError(f"סטטוס לא מוכר: {status}")
+    t = next((t for t in data.get("tasks") or [] if t.get("id") == tid), None)
+    if not t:
+        raise ValueError("המשימה לא נמצאה")
+    t["status"], t["decided"] = status, at
+
+
+def hot_in_queue(data, today_iso):
+    return sum(1 for l in visible(data, today_iso) if l.get("status") == "new" and band(score(l)) == "hot")
+
+
+def apify_spent_on(usage, day_iso):
+    """Spend on one UTC day from GET /v2/users/me/usage/monthly (data.dailyServiceUsages[].date / totalUsageCreditsUsd)."""
+    rows = ((usage or {}).get("data") or {}).get("dailyServiceUsages") or []
+    return round(sum(float(r.get("totalUsageCreditsUsd") or 0) for r in rows if str(r.get("date", ""))[:10] == day_iso), 4)
+
+
+def apify_allowance(spent, cap=APIFY_DAILY_CAP):
+    """What a new run may still spend today; 0 means do not start it."""
+    return max(0.0, round(cap - float(spent or 0), 4))

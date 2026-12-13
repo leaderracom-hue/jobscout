@@ -95,3 +95,28 @@ def test_request_enrich_only_missing():
 def test_cost_today():
     assert P.cost_today({"costs": {"2026-12-13": {"a": 6, "b": 14.5}}}, "2026-12-13")[0] == 20.5
     assert P.cost_today({}, "x")[0] == 0
+
+
+def test_tasks_open_and_resolve():
+    d = {"tasks": [{"id": "t1", "kind": "money", "status": "open"}, {"id": "t2", "kind": "code", "status": "done"}, {"id": "t3"}]}
+    assert [t["id"] for t in P.open_tasks(d)] == ["t1", "t3"]
+    P.resolve_task(d, "t1", "approved", "2026-12-13 23:00")
+    assert d["tasks"][0]["status"] == "approved" and [t["id"] for t in P.open_tasks(d)] == ["t3"]
+    with pytest.raises(ValueError):
+        P.resolve_task(d, "t3", "maybe", "x")
+    with pytest.raises(ValueError):
+        P.resolve_task(d, "nope", "done", "x")
+
+
+def test_hot_in_queue_counts_new_hot_only():
+    d = data()
+    assert P.hot_in_queue(d, "2026-12-13") == 1  # a1 scores 93; b2 is low
+    P.find(d, "a1")["status"] = "approved"
+    assert P.hot_in_queue(d, "2026-12-13") == 0
+
+
+def test_apify_daily_cap():
+    usage = {"data": {"dailyServiceUsages": [{"date": "2026-12-13T00:00:00.000Z", "totalUsageCreditsUsd": 3.2},
+                                             {"date": "2026-12-12T00:00:00.000Z", "totalUsageCreditsUsd": 9}]}}
+    assert P.apify_spent_on(usage, "2026-12-13") == 3.2 and P.apify_spent_on({}, "2026-12-13") == 0
+    assert P.apify_allowance(3.2) == 1.8 and P.apify_allowance(7) == 0
