@@ -3881,6 +3881,76 @@ def page_content():
                     st.info("השמירה נכשלה. נסה שוב בעוד דקה.", icon="⚠️")
 
 
+# ---------------- Leaderra · partners (13 Dec): leaderra.json in the data repo, written by n8n, reviewed here ----------------
+def leaderra_load():
+    c = SH.get("ldr_latest")  # GitHub serves stale reads ~60 s after a write
+    if c and time.time() - c[2] < 90:
+        return json.loads(json.dumps(c[0])), c[1]
+    r = requests.get(gh_url("leaderra.json"), headers=gh_headers(), timeout=20)
+    if r.status_code == 404:
+        return {"leads": [], "blocked": []}, None
+    r.raise_for_status()
+    m = r.json()
+    raw = base64.b64decode(m["content"]) if m.get("content") else requests.get(gh_url("leaderra.json"), headers=gh_headers(True), timeout=30).content
+    return json.loads(raw), m["sha"]
+
+
+def leaderra_update(mutate, message):
+    """Read, change, write back; retried when n8n wrote in between (sha conflict). Returns False if the save failed."""
+    with SH["lock"]:
+        for i in range(4):
+            data, sha = leaderra_load()
+            mutate(data)
+            body = {"message": f"leaderra: {message}", "content": base64.b64encode(json.dumps(data, ensure_ascii=False, indent=1).encode()).decode()}
+            if sha:
+                body["sha"] = sha
+            r = requests.put(gh_url("leaderra.json"), headers=gh_headers(), json=body, timeout=30)
+            if r.status_code in (200, 201):
+                SH["ldr_latest"] = (data, r.json()["content"]["sha"], time.time())
+                return True
+            SH["ldr_latest"] = None
+            time.sleep(1.5 * (i + 1))
+    return False
+
+
+LDR_MODEL = "claude-sonnet-5-5"  # Assaf 13 Dec: Leaderra outreach writing and analysis run on Sonnet, not Haiku
+
+
+def leaderra_rewrite(lead, channel, body):
+    """One new version of the outreach draft. Leaderra copy rules: custom solutions, no demo, no links, no price, short."""
+    import anthropic
+    he = lead.get("market") == "IL"
+    system = ("You write one short first-touch message for Leaderra, a studio that builds custom AI automations and chatbots "
+              "(and white-label delivery for agencies). Rules: refer to what the lead actually wrote or advertised; never say demo or 'our system'; "
+              "no links, no prices, no attachments, no claims of results; under 90 words; end with one low-friction question; sign as Assaf. "
+              + ("Write in natural Hebrew. " if he else "Write in plain English. ")
+              + f"Channel: {channel}. Return only the message text.")
+    user = (f"Lead type: {lead.get('type')}. Domain: {lead.get('domain')}. Company: {lead.get('company')}. Name: {lead.get('name')}.\n"
+            f"What they wrote / advertised: {lead.get('quote')}\nWhy it is a lead: {lead.get('why')}\n\nCurrent draft (write a better, different version):\n{body}")
+    try:
+        client = anthropic.Anthropic(api_key=secret("ANTHROPIC_API_KEY"))
+        r = client.messages.create(model=LDR_MODEL, max_tokens=600, system=system, messages=[{"role": "user", "content": user}])
+        track(r)
+        return "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
+    except Exception as ex:  # a failed rewrite keeps the current draft
+        st.warning(f"הניסוח נכשל: {str(ex)[:150]}")
+        return ""
+
+
+import partners_ui as LP  # noqa: E402
+_LDR = LP.Store(leaderra_load, leaderra_update)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def leaderra_apify_today():
+    """USD Apify spent today (UTC), for the $5/day cap on the My tasks tab; None when unavailable."""
+    try:
+        r = requests.get("https://api.apify.com/v2/users/me/usage/monthly", headers={"Authorization": "Bearer " + str(secret("APIFY_API_TOKEN"))}, timeout=10)
+        r.raise_for_status()
+        return LP.P.apify_spent_on(r.json(), dt.datetime.now(dt.timezone.utc).date().isoformat())
+    except Exception:
+        return None
+
 PAGES = {
     "inbox": st.Page(page_jobs, title="משרות", icon=":material/inbox:", url_path="jobs", default=True),
     "projects": st.Page(lambda: _subview("proj_view", {"res": "תוצאות", "search": "🔍 חיפוש חדש"},
@@ -3898,7 +3968,25 @@ PAGES = {
     "stats": st.Page(page_stats, title="סטטיסטיקה", icon=":material/insights:", url_path="stats"),
     "content": st.Page(page_content, title="יצירת תוכן", icon=":material/edit_note:", url_path="content"),
 }
-nav = st.navigation(list(PAGES.values()), position="sidebar")
+def leaderra_run_hook(key):
+    """POST to the n8n 'Run from dashboard' webhook. Secrets: LDR_HOOK_COLLECT / LDR_HOOK_SEND (full URLs with the secret path)."""
+    url = secret(f"LDR_HOOK_{key.upper()}", "")
+    if not url:
+        return False
+    try:
+        return requests.post(url, json={"from": "dashboard"}, timeout=15).ok
+    except requests.RequestException:
+        return False
+
+
+LDR_PAGES = [
+    st.Page(lambda: LP.page_tasks(_LDR, leaderra_apify_today), title="המשימות שלי", icon=":material/task_alt:", url_path="leaderra-tasks"),
+    st.Page(lambda: LP.page_inbox(_LDR, leaderra_rewrite), title="תיבת סיגנלים", icon=":material/radar:", url_path="leaderra"),
+    st.Page(lambda: LP.page_queues(_LDR), title="תורי שליחה", icon=":material/outbox:", url_path="leaderra-queues"),
+    st.Page(lambda: LP.page_blocked(_LDR), title="חסומים והסרות", icon=":material/block:", url_path="leaderra-blocked"),
+    st.Page(lambda: LP.page_status(_LDR, leaderra_run_hook), title="מקורות ועלויות", icon=":material/monitoring:", url_path="leaderra-status"),
+]
+nav = st.navigation({"Job Scout": list(PAGES.values()), "Leaderra · שותפים": LDR_PAGES}, position="sidebar")
 with st.sidebar:
     st.markdown("<div class='brand'>Job Scout<small>חיפוש עבודה · ישראל</small></div>", unsafe_allow_html=True)
     goal = int(secret("DAILY_GOAL", 50))
