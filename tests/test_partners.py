@@ -119,7 +119,7 @@ def test_apify_daily_cap():
     usage = {"data": {"dailyServiceUsages": [{"date": "2026-12-13T00:00:00.000Z", "totalUsageCreditsUsd": 3.2},
                                              {"date": "2026-12-12T00:00:00.000Z", "totalUsageCreditsUsd": 9}]}}
     assert P.apify_spent_on(usage, "2026-12-13") == 3.2 and P.apify_spent_on({}, "2026-12-13") == 0
-    assert P.apify_allowance(3.2) == 1.8 and P.apify_allowance(7) == 0
+    assert P.apify_allowance(3.2) == 2.8 and P.apify_allowance(7) == 0
 
 
 def test_adv_il_linkedin_only_when_not_local_and_pause():

@@ -188,7 +188,7 @@ def cost_today(data, day_iso):
 
 # Assaf 13 Dec: "My tasks" tab. data["tasks"] = [{id, kind, title, detail, cost_usd, url, status, created}], written by agents/n8n.
 TASK_KINDS = {"money": "כסף", "campaign": "קמפיין", "copy": "נוסח", "code": "קוד", "hot": "חם"}
-APIFY_DAILY_CAP = 5.0  # Assaf 13 Dec: Apify spend never above $5 a day
+APIFY_DAILY_CAP = 6.0  # Assaf 13 Dec: Apify spend never above $6 a day (raised from $5)
 
 
 def open_tasks(data):

@@ -308,7 +308,7 @@ def page_status(store, run_hook=None):
 
 
 def page_tasks(store, apify_today):
-    """Assaf 13 Dec (approved mockup): everything waiting on him, plus today's Apify spend against the $5 cap.
+    """Assaf 13 Dec (approved mockup): everything waiting on him, plus today's Apify spend against the $6 cap.
     apify_today() -> USD spent today (UTC) or None when the token or API is unavailable."""
     data = store.get()
     st.title("המשימות שלי")
