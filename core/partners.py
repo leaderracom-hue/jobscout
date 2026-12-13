@@ -48,6 +48,21 @@ def wa_link(lead, body):
     return f"https://wa.me/{digits}?text={quote(body or '')}" if len(digits) >= 8 else None
 
 
+def messenger_link(lead):
+    """m.me link to the lead's Facebook page or profile; None when no Facebook contact is known.
+    Messenger can't prefill text, so the dashboard shows the draft with a copy button next to it."""
+    fb = next((str(c.get("value") or "") for c in lead.get("contacts") or []
+               if c.get("kind") in ("Messenger", "פייסבוק") and c.get("status") != "miss"), "")
+    v = fb.strip().rstrip("/")
+    if m := re.search(r"[?&]id=(\d+)", v):
+        handle = m.group(1)
+    elif m := re.match(r"^(?:https?://)?(?:www\.|m\.|web\.)?(?:facebook\.com|fb\.com|m\.me|messenger\.com/t)/([^/?#]+)", v):
+        handle = m.group(1)
+    else:
+        handle = v if re.fullmatch(r"[A-Za-z0-9.\-]{3,}", v) else ""
+    return f"https://m.me/{handle}" if handle and handle != "profile.php" else None
+
+
 def domain_of(value):
     v = str(value or "").strip().lower()
     if "@" in v:

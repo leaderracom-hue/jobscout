@@ -37,6 +37,18 @@ def test_approve_and_manual():
         P.approve(d, "a1", "email", "", "  ", "t")
 
 
+@pytest.mark.parametrize("value,want", [
+    ("https://www.facebook.com/GalYogaStudio/", "https://m.me/GalYogaStudio"),
+    ("https://www.facebook.com/profile.php?id=1000123", "https://m.me/1000123"),
+    ("m.me/clinicx", "https://m.me/clinicx"),
+    ("123456789", "https://m.me/123456789"),
+    ("עמוד הפייסבוק", None),
+])
+def test_messenger_link(value, want):
+    assert P.messenger_link({"contacts": [{"kind": "Messenger", "value": value, "status": "ok"}]}) == want
+    assert P.messenger_link({"contacts": []}) is None
+
+
 def test_whatsapp_is_manual_with_wa_link():
     d = data()
     d["leads"][0]["contacts"][2] = {"kind": "טלפון", "value": "+1 (502) 770-0100", "status": "ok"}

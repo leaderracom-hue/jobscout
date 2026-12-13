@@ -200,6 +200,11 @@ def _card(store, data, l, rewrite):
                 _do(store, lambda x: P.defer(x, lid, until, now), f"defer {lid}", "נדחה ל-48 שעות")
             if ch == "whatsapp" and (wa := P.wa_link(l, body)):
                 st.link_button("פתח בווטסאפ עם ההודעה", wa)
+            if ch in ("messenger", "fb"):
+                if mm := P.messenger_link(l):
+                    st.link_button("פתח במסנג'ר", mm, help="העתק את ההודעה מהתיבה למטה, הדבק בצ'אט ושלח")
+                else:
+                    st.caption("אין קישור לדף הפייסבוק של הליד")
             if ch in P.MANUAL and body:
                 st.code(body, language=None)  # Streamlit's code block has a copy button
 
