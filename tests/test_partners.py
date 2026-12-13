@@ -37,6 +37,16 @@ def test_approve_and_manual():
         P.approve(d, "a1", "email", "", "  ", "t")
 
 
+def test_whatsapp_is_manual_with_wa_link():
+    d = data()
+    d["leads"][0]["contacts"][2] = {"kind": "טלפון", "value": "+1 (502) 770-0100", "status": "ok"}
+    d["leads"][0]["channels"].append("whatsapp")
+    assert P.wa_link(d["leads"][0], "hi there?") == "https://wa.me/15027700100?text=hi%20there%3F"
+    assert P.wa_link(LEAD, "hi") is None  # phone missing
+    P.approve(d, "a1", "whatsapp", "", "hi", "t")
+    assert P.find(d, "a1")["status"] == "manual_sent"
+
+
 def test_block_by_domain_hides_other_leads_of_same_company():
     d = data()
     d["leads"].append({"id": "c3", "company": "Other", "contacts": [{"kind": "מייל", "value": "ops@northbeamops.com"}], "status": "new"})

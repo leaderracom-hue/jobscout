@@ -15,9 +15,9 @@ import re
 TYPES = {"PARTNER_HOT": "שותף · חם", "PARTNER_COLD": "שותף · קר (עומס)", "HIRE": "מגייס", "SETTER": "סטר/קלוזר",
          "ADV_US": "מפרסם · ארה\"ב", "ADV_IL": "מפרסם · ישראל"}
 DOMAINS = ["Marketing Automation", "AI צ'אטבוט", "n8n / Make", "CRM / HubSpot", "GHL"]
-CHANNELS = {"email": "מייל (Smartlead)", "linkedin": "LinkedIn (HeyReach)", "whatsapp": "WhatsApp (תבנית)",
+CHANNELS = {"email": "מייל (Smartlead)", "linkedin": "LinkedIn (HeyReach)", "whatsapp": "WhatsApp (ידני)",
             "messenger": "Messenger (ידני)", "fb": "פייסבוק (ידני)"}
-MANUAL = {"messenger", "fb"}
+MANUAL = {"messenger", "fb", "whatsapp"}  # Assaf 13 Dec: no WhatsApp automation, he sends it himself from a wa.me link
 # GPT playbook scoring: max points per part, thresholds 85 hot / 70 priority / 55 review
 POINTS = [("intent", "כוונה", 25), ("traction", "אחיזה", 20), ("sales", "יכולת מכירה", 15), ("terms", "תנאים", 15),
           ("fit", "התאמה", 10), ("fresh", "טריות", 10), ("contact", "קשר", 5)]
@@ -38,6 +38,14 @@ def channels_for(lead):
     if lead.get("type") == "ADV_IL":
         return ["messenger"]
     return [c for c in lead.get("channels") or [] if c in CHANNELS]
+
+
+def wa_link(lead, body):
+    """wa.me link that opens WhatsApp with the draft filled in; None when the lead has no usable phone."""
+    from urllib.parse import quote
+    phone = next((c.get("value") for c in lead.get("contacts") or [] if c.get("kind") == "טלפון" and c.get("status") != "miss"), "")
+    digits = re.sub(r"\D", "", str(phone or ""))
+    return f"https://wa.me/{digits}?text={quote(body or '')}" if len(digits) >= 8 else None
 
 
 def domain_of(value):

@@ -198,6 +198,8 @@ def _card(store, data, l, rewrite):
             if d.button("דחה ל-48 שע׳", key=f"ldr_later_{lid}", width="stretch"):
                 until = (_now() + dt.timedelta(days=2)).date().isoformat()
                 _do(store, lambda x: P.defer(x, lid, until, now), f"defer {lid}", "נדחה ל-48 שעות")
+            if ch == "whatsapp" and (wa := P.wa_link(l, body)):
+                st.link_button("פתח בווטסאפ עם ההודעה", wa)
             if ch in P.MANUAL and body:
                 st.code(body, language=None)  # Streamlit's code block has a copy button
 
