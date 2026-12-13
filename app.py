@@ -3913,6 +3913,9 @@ def leaderra_update(mutate, message):
     return False
 
 
+LDR_MODEL = "claude-sonnet-5-5"  # Assaf 13 Dec: Leaderra outreach writing and analysis run on Sonnet, not Haiku
+
+
 def leaderra_rewrite(lead, channel, body):
     """One new version of the outreach draft. Leaderra copy rules: custom solutions, no demo, no links, no price, short."""
     import anthropic
@@ -3926,7 +3929,7 @@ def leaderra_rewrite(lead, channel, body):
             f"What they wrote / advertised: {lead.get('quote')}\nWhy it is a lead: {lead.get('why')}\n\nCurrent draft (write a better, different version):\n{body}")
     try:
         client = anthropic.Anthropic(api_key=secret("ANTHROPIC_API_KEY"))
-        r = client.messages.create(model=MODEL, max_tokens=600, system=system, messages=[{"role": "user", "content": user}])
+        r = client.messages.create(model=LDR_MODEL, max_tokens=600, system=system, messages=[{"role": "user", "content": user}])
         track(r)
         return "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
     except Exception as ex:  # a failed rewrite keeps the current draft
