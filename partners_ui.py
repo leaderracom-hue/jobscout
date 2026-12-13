@@ -9,7 +9,7 @@ import streamlit as st
 from core import partners as P
 
 IL = ZoneInfo("Asia/Jerusalem")
-RUNS = ["09:00", "16:00", "22:00"]
+AD_TYPES = {"lead_form": "טופס לידים", "landing_page": "דף נחיתה"}
 ST_CLS = {"approved": "t-ok", "manual_sent": "t-ok", "later": "t-warn", "removed": "t-no", "new": "t-new"}
 SAMPLE = {  # shown only while leaderra.json does not exist yet; actions on it stay in this browser session
     "leads": [
@@ -77,14 +77,11 @@ class Store:
         return self._update(fn, message)
 
 
-def _banner(store):
+def _banner(store, data=None):
     if store.sample:
         st.info("נתוני דוגמה: הקובץ leaderra.json עדיין לא קיים בריפו הנתונים. n8n ייצור אותו בסבב הראשון. פעולות כאן לא נשמרות.", icon="🧪")
-
-
-def _next_run():
-    now = _now().strftime("%H:%M")
-    return next((r for r in RUNS if r > now), RUNS[0] + " (מחר)")
+    if (data or {}).get("paused"):
+        st.error(f"הכל עצור מאז {(data or {}).get('paused_at') or ''}. n8n לא אוסף ולא שולח. מחדשים בעמוד מקורות ועלויות.", icon="⏸️")
 
 
 def _do(store, fn, message, ok):
@@ -102,8 +99,8 @@ def _do(store, fn, message, ok):
 def page_inbox(store, rewrite):
     data = store.get()
     st.title("תיבת סיגנלים")
-    st.caption(f"סבבים: {' · '.join(RUNS)} שעון ישראל · הבא: {_next_run()} · כל שליחה רק אחרי אישור שלך")
-    _banner(store)
+    st.caption("הרצה ידנית בלבד (כפתור בעמוד מקורות ועלויות) · כל שליחה רק אחרי אישור שלך")
+    _banner(store, data)
     today = _now().date().isoformat()
     leads = P.visible(data, today)
     scores = [P.score(l) for l in leads]
@@ -149,7 +146,9 @@ def _card(store, data, l, rewrite):
     lid = l["id"]
     with st.container(border=True):
         st.subheader(f"{l.get('name') or ''} · {l.get('role') or ''}")
-        st.caption(f"{l.get('company')} · {P.TYPES.get(l.get('type'), '')} · {l.get('domain') or ''} · {l.get('market') or ''} · ציון {P.score(l)}")
+        st.caption(f"{l.get('company')} · {P.TYPES.get(l.get('type'), '')} · {l.get('domain') or ''} · {l.get('market') or ''} · ציון {P.score(l)}"
+                   + (f" · מודעה: {AD_TYPES.get(l['ad_type'], l['ad_type'])}" if l.get("ad_type") else "")
+                   + {True: " · עסק מקומי", False: " · לא מקומי"}.get(l.get("local"), ""))
 
         st.markdown("**פרטי קשר**")
         for i, ct in enumerate(l.get("contacts") or []):
@@ -184,7 +183,8 @@ def _card(store, data, l, rewrite):
             subj = st.text_input("נושא", dr.get("subject", ""), key=f"ldr_subj_{lid}_{ch}") if ch == "email" else ""
             body = st.text_area("תוכן", dr.get("body", ""), height=200, key=f"ldr_body_{lid}_{ch}")
             if l.get("type") == "ADV_IL":
-                st.caption("מפרסם ישראלי: מייל אחד + מסנג'ר שאתה שולח. בלי ווטסאפ ובלי לינקדאין. לעולם לא לעורכי דין.")
+                st.caption("מפרסם ישראלי: מייל אחד + מסנג'ר שאתה שולח" + (", ולינקדאין כי העסק לא מקומי" if l.get("local") is False else "")
+                           + ". בלי ווטסאפ. לעולם לא לעורכי דין.")
             elif ch in P.MANUAL:
                 st.caption("ערוץ ידני: אתה שולח, הדשבורד רק מתעד.")
             else:
@@ -230,8 +230,8 @@ def _card(store, data, l, rewrite):
 def page_queues(store):
     data = store.get()
     st.title("תורי שליחה")
-    st.caption(f"מה יוצא בסבב הבא ({_next_run()}), לפי ערוץ. ערוצים ידניים מחכים לך.")
-    _banner(store)
+    st.caption("מה יוצא בהרצת השליחה הבאה, לפי ערוץ. ערוצים ידניים מחכים לך.")
+    _banner(store, data)
     by = {c: [] for c in P.CHANNELS}
     for l in data.get("leads") or []:
         ch = l.get("approved_channel")
@@ -252,7 +252,7 @@ def page_queues(store):
 def page_blocked(store):
     data = store.get()
     st.title("חסומים והסרות")
-    _banner(store)
+    _banner(store, data)
     bl = data.get("blocked") or []
     st.subheader(f"חסומים ({len(bl)})")
     st.caption("רשימה גלובלית: נבדקת לפני כל העשרה וכל שליחה, בכל הערוצים.")
@@ -271,11 +271,26 @@ def page_blocked(store):
             _do(store, lambda x, lid=l["id"]: P.restore(x, lid), f"restore {l['id']}", "הליד הוחזר")
 
 
-def page_status(store):
+def page_status(store, run_hook=None):
+    """run_hook(key) -> bool posts to the n8n webhook for 'collect' or 'send' (Assaf 13 Dec: manual runs only, no schedule)."""
     data = store.get()
-    st.title("מקורות, סבבים ועלויות")
-    _banner(store)
-    st.caption(f"3 סבבים ביום, שעון ישראל: {' · '.join(RUNS)}. הבא: {_next_run()}")
+    st.title("מקורות, הרצות ועלויות")
+    _banner(store, data)
+    now = _now().strftime("%Y-%m-%d %H:%M")
+    paused = bool(data.get("paused"))
+    a, b, c = st.columns(3)
+    for col, key, label in ((a, "collect", "הרץ איסוף עכשיו"), (b, "send", "שלח את המאושרים עכשיו")):
+        if col.button(label, key=f"ldr_run_{key}", width="stretch", disabled=paused or run_hook is None,
+                      help="עצור. חדש קודם." if paused else None if run_hook else "חסר קישור webhook ב-Secrets"):
+            st.toast("ההרצה התחילה ב-n8n" if run_hook(key) else "n8n לא ענה. נסה שוב בעוד דקה.")
+    if paused:
+        if c.button("חדש הכל", key="ldr_resume", type="primary", width="stretch"):
+            _do(store, lambda x: P.set_paused(x, False, now), "resume all", "חודש")
+    elif c.button("עצור הכל", key="ldr_pause", type="primary", width="stretch",
+                  help="n8n מפסיק לאסוף ולשלוח. קמפיינים שכבר רצים ב-Smartlead וב-HeyReach עוצרים שם."):
+        _do(store, lambda x: P.set_paused(x, True, now), "pause all", "הכל נעצר")
+    if paused:
+        st.caption("קמפיינים שכבר פעילים לא נעצרים מכאן: [Smartlead](https://app.smartlead.ai/app/email-campaigns) · [HeyReach](https://app.heyreach.io)")
     runs = data.get("runs") or []
     if runs:
         st.dataframe([{"זמן": r.get("at"), "מקור": r.get("source"), "פריטים": r.get("items"), "מצב": r.get("status")} for r in runs[-60:][::-1]],
@@ -297,7 +312,7 @@ def page_tasks(store, apify_today):
     apify_today() -> USD spent today (UTC) or None when the token or API is unavailable."""
     data = store.get()
     st.title("המשימות שלי")
-    _banner(store)
+    _banner(store, data)
     tasks = P.open_tasks(data)
     spent = apify_today()
     cap = P.APIFY_DAILY_CAP

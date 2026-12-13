@@ -34,10 +34,18 @@ def band(s):
 
 
 def channels_for(lead):
-    """Israeli advertisers: one cold email + Messenger sent by Assaf (13 Dec). No WhatsApp or LinkedIn for them."""
+    """Israeli advertisers (13 Dec): one cold email + Messenger sent by Assaf. LinkedIn too only when Google Places says the
+    business is not local (local is False). Never WhatsApp."""
     if lead.get("type") == "ADV_IL":
-        return [c for c in lead.get("channels") or [] if c == "email"] + ["messenger"]
+        ch = lead.get("channels") or []
+        return [c for c in ch if c == "email"] + (["linkedin"] if lead.get("local") is False and "linkedin" in ch else []) + ["messenger"]
     return [c for c in lead.get("channels") or [] if c in CHANNELS]
+
+
+def set_paused(data, on, at):
+    """Assaf 13 Dec 'stop everything': n8n collect and send return nothing while data['paused'] is true."""
+    data["paused"], data["paused_at"] = bool(on), at
+    return data
 
 
 def wa_link(lead, body):

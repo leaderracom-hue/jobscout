@@ -120,3 +120,13 @@ def test_apify_daily_cap():
                                              {"date": "2026-12-12T00:00:00.000Z", "totalUsageCreditsUsd": 9}]}}
     assert P.apify_spent_on(usage, "2026-12-13") == 3.2 and P.apify_spent_on({}, "2026-12-13") == 0
     assert P.apify_allowance(3.2) == 1.8 and P.apify_allowance(7) == 0
+
+
+def test_adv_il_linkedin_only_when_not_local_and_pause():
+    base = {"type": "ADV_IL", "channels": ["email", "linkedin", "whatsapp"]}
+    assert P.channels_for({**base, "local": True}) == ["email", "messenger"]
+    assert P.channels_for({**base, "local": None}) == ["email", "messenger"]
+    assert P.channels_for({**base, "local": False}) == ["email", "linkedin", "messenger"]
+    d = P.set_paused({}, True, "2026-12-13 23:40")
+    assert d["paused"] is True and d["paused_at"] == "2026-12-13 23:40"
+    assert P.set_paused(d, False, "x")["paused"] is False

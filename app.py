@@ -3968,12 +3968,23 @@ PAGES = {
     "stats": st.Page(page_stats, title="סטטיסטיקה", icon=":material/insights:", url_path="stats"),
     "content": st.Page(page_content, title="יצירת תוכן", icon=":material/edit_note:", url_path="content"),
 }
+def leaderra_run_hook(key):
+    """POST to the n8n 'Run from dashboard' webhook. Secrets: LDR_HOOK_COLLECT / LDR_HOOK_SEND (full URLs with the secret path)."""
+    url = secret(f"LDR_HOOK_{key.upper()}", "")
+    if not url:
+        return False
+    try:
+        return requests.post(url, json={"from": "dashboard"}, timeout=15).ok
+    except requests.RequestException:
+        return False
+
+
 LDR_PAGES = [
     st.Page(lambda: LP.page_tasks(_LDR, leaderra_apify_today), title="המשימות שלי", icon=":material/task_alt:", url_path="leaderra-tasks"),
     st.Page(lambda: LP.page_inbox(_LDR, leaderra_rewrite), title="תיבת סיגנלים", icon=":material/radar:", url_path="leaderra"),
     st.Page(lambda: LP.page_queues(_LDR), title="תורי שליחה", icon=":material/outbox:", url_path="leaderra-queues"),
     st.Page(lambda: LP.page_blocked(_LDR), title="חסומים והסרות", icon=":material/block:", url_path="leaderra-blocked"),
-    st.Page(lambda: LP.page_status(_LDR), title="מקורות ועלויות", icon=":material/monitoring:", url_path="leaderra-status"),
+    st.Page(lambda: LP.page_status(_LDR, leaderra_run_hook), title="מקורות ועלויות", icon=":material/monitoring:", url_path="leaderra-status"),
 ]
 nav = st.navigation({"Job Scout": list(PAGES.values()), "Leaderra · שותפים": LDR_PAGES}, position="sidebar")
 with st.sidebar:
