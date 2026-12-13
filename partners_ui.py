@@ -230,8 +230,11 @@ def page_queues(store):
         with col.container(border=True):
             st.markdown(f"**{P.CHANNELS[ch]}** · {len(ls)}")
             for l in ls:
-                st.markdown(f"<bdi>{_e(l.get('company'))}</bdi><br><span class='sub'>{P.STATUS.get(l.get('status'))} · {_e(l.get('decided'))}</span>",
-                            unsafe_allow_html=True)
+                # sent_at / send_error are written by the n8n send-approved flow
+                state = (f"נשלח {_e(l.get('sent_at'))[:16]}" if l.get("sent_at") else
+                         f"<span class='t-no'>שגיאת שליחה: {_e(l.get('send_error'))[:120]}</span>" if l.get("send_error") else
+                         f"{P.STATUS.get(l.get('status'))} · {_e(l.get('decided'))}")
+                st.markdown(f"<bdi>{_e(l.get('company'))}</bdi><br><span class='sub'>{state}</span>", unsafe_allow_html=True)
 
 
 def page_blocked(store):
