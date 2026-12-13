@@ -34,9 +34,9 @@ def band(s):
 
 
 def channels_for(lead):
-    """Israeli advertisers: Messenger only, sent by Assaf (decided 13 Dec, spam law 30A). Never email or WhatsApp for them."""
+    """Israeli advertisers: one cold email + Messenger sent by Assaf (13 Dec). No WhatsApp or LinkedIn for them."""
     if lead.get("type") == "ADV_IL":
-        return ["messenger"]
+        return [c for c in lead.get("channels") or [] if c == "email"] + ["messenger"]
     return [c for c in lead.get("channels") or [] if c in CHANNELS]
 
 

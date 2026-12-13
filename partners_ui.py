@@ -179,7 +179,7 @@ def _card(store, data, l, rewrite):
             subj = st.text_input("נושא", dr.get("subject", ""), key=f"ldr_subj_{lid}_{ch}") if ch == "email" else ""
             body = st.text_area("תוכן", dr.get("body", ""), height=200, key=f"ldr_body_{lid}_{ch}")
             if l.get("type") == "ADV_IL":
-                st.caption("מפרסם ישראלי: מסנג'ר בלבד, נשלח על ידך. בלי מייל ובלי ווטסאפ.")
+                st.caption("מפרסם ישראלי: מייל אחד (הנושא יתחיל ב'פרסומת') + מסנג'ר שאתה שולח. בלי ווטסאפ ובלי לינקדאין. לעולם לא לעורכי דין.")
             elif ch in P.MANUAL:
                 st.caption("ערוץ ידני: אתה שולח, הדשבורד רק מתעד.")
             else:

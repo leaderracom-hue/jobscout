@@ -19,12 +19,12 @@ def test_score_caps_each_part():
     assert P.band(91) == "hot" and P.band(70) == "priority" and P.band(55) == "review" and P.band(54) == "low"
 
 
-def test_israeli_advertiser_is_messenger_only():
+def test_israeli_advertiser_is_email_and_messenger_only():
     d = data()
-    assert P.channels_for(P.find(d, "b2")) == ["messenger"]
+    assert P.channels_for(P.find(d, "b2")) == ["email", "messenger"]
     assert P.channels_for(P.find(d, "a1")) == ["email", "linkedin"]
     with pytest.raises(ValueError):
-        P.approve(d, "b2", "email", "", "hi", "t")
+        P.approve(d, "b2", "whatsapp", "", "hi", "t")
 
 
 def test_approve_and_manual():
