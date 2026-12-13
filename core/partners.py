@@ -1,0 +1,155 @@
+"""Leaderra partners (13 Dec): signals and leads that the n8n outreach pipeline writes to leaderra.json in the private data repo.
+The dashboard only reviews them: edit the draft, approve, defer, remove, block. It never sends anything itself; n8n sends approved rows
+on its next run (09:00 / 16:00 / 22:00 Israel), and manual channels (Messenger, Facebook) are sent by Assaf. No Streamlit here.
+
+leaderra.json = {"leads": [lead], "blocked": [{"company","email","domain","at"}], "runs": [{"at","source","items","status"}],
+                 "costs": {"YYYY-MM-DD": {tool: ils}}, "caps": {tool: ils_per_day}}
+lead = {"id","type","domain","market","company","name","role","source","url","age","quote","why","terms",
+        "points": {intent, traction, sales, terms, fit, fresh, contact},
+        "contacts": [{"kind","value","source","status": ok|warn|miss, "enrich": bool}],
+        "channels": [email|linkedin|whatsapp|messenger|fb], "drafts": {channel: {"subject","body"}},
+        "status": new|approved|manual_sent|later|removed, "later_until", "decided"}
+"""
+import re
+
+TYPES = {"PARTNER_HOT": "שותף · חם", "PARTNER_COLD": "שותף · קר (עומס)", "HIRE": "מגייס", "SETTER": "סטר/קלוזר",
+         "ADV_US": "מפרסם · ארה\"ב", "ADV_IL": "מפרסם · ישראל"}
+DOMAINS = ["Marketing Automation", "AI צ'אטבוט", "n8n / Make", "CRM / HubSpot", "GHL"]
+CHANNELS = {"email": "מייל (Smartlead)", "linkedin": "LinkedIn (HeyReach)", "whatsapp": "WhatsApp (תבנית)",
+            "messenger": "Messenger (ידני)", "fb": "פייסבוק (ידני)"}
+MANUAL = {"messenger", "fb"}
+# GPT playbook scoring: max points per part, thresholds 85 hot / 70 priority / 55 review
+POINTS = [("intent", "כוונה", 25), ("traction", "אחיזה", 20), ("sales", "יכולת מכירה", 15), ("terms", "תנאים", 15),
+          ("fit", "התאמה", 10), ("fresh", "טריות", 10), ("contact", "קשר", 5)]
+STATUS = {"new": "חדש", "approved": "אושר · בתור", "manual_sent": "נשלח ידנית", "later": "נדחה", "removed": "הוסר"}
+
+
+def score(lead):
+    p = lead.get("points") or {}
+    return sum(max(0, min(int(p.get(k) or 0), m)) for k, _, m in POINTS)
+
+
+def band(s):
+    return "hot" if s >= 85 else "priority" if s >= 70 else "review" if s >= 55 else "low"
+
+
+def channels_for(lead):
+    """Israeli advertisers: Messenger only, sent by Assaf (decided 13 Dec, spam law 30A). Never email or WhatsApp for them."""
+    if lead.get("type") == "ADV_IL":
+        return ["messenger"]
+    return [c for c in lead.get("channels") or [] if c in CHANNELS]
+
+
+def domain_of(value):
+    v = str(value or "").strip().lower()
+    if "@" in v:
+        v = v.split("@", 1)[1]
+    v = re.sub(r"^[a-z]+://", "", v).split("/", 1)[0]
+    return v[4:] if v.startswith("www.") else v
+
+
+def lead_keys(lead):
+    """Emails and domains that identify a lead, for the block list."""
+    emails, domains = set(), set()
+    for c in lead.get("contacts") or []:
+        v = str(c.get("value") or "").strip().lower()
+        if c.get("kind") == "מייל" and "@" in v:
+            emails.add(v)
+            domains.add(domain_of(v))
+        elif c.get("kind") == "אתר" and "." in v:
+            domains.add(domain_of(v))
+    return emails, domains
+
+
+def is_blocked(lead, blocked):
+    emails, domains = lead_keys(lead)
+    comp = str(lead.get("company") or "").strip().lower()
+    for b in blocked or []:
+        if (b.get("email") and b["email"].lower() in emails) or (b.get("domain") and b["domain"].lower() in domains) \
+                or (b.get("company") and not b.get("email") and not b.get("domain") and b["company"].strip().lower() == comp):
+            return True
+    return False
+
+
+def visible(data, today_iso):
+    """Leads for the inbox: not removed, not blocked, and not deferred past today."""
+    out = []
+    for l in data.get("leads") or []:
+        if l.get("status") == "removed" or is_blocked(l, data.get("blocked")):
+            continue
+        if l.get("status") == "later" and str(l.get("later_until") or "") > today_iso:
+            continue
+        out.append(l)
+    return sorted(out, key=score, reverse=True)
+
+
+def find(data, lid):
+    return next((l for l in data.get("leads") or [] if l.get("id") == lid), None)
+
+
+# ---- mutations: each takes the whole data dict and changes it in place (the caller saves) ----
+def set_draft(data, lid, channel, subject, body):
+    l = find(data, lid)
+    l.setdefault("drafts", {})[channel] = {"subject": subject or "", "body": body}
+
+
+def approve(data, lid, channel, subject, body, now_iso):
+    l = find(data, lid)
+    if channel not in channels_for(l):
+        raise ValueError(f"channel {channel} not allowed for {l.get('type')}")
+    if not str(body or "").strip():
+        raise ValueError("empty draft")
+    set_draft(data, lid, channel, subject, body)
+    l["status"] = "manual_sent" if channel in MANUAL else "approved"
+    l["approved_channel"] = channel
+    l["decided"] = now_iso
+
+
+def defer(data, lid, until_iso, now_iso):
+    l = find(data, lid)
+    l.update(status="later", later_until=until_iso, decided=now_iso)
+
+
+def remove(data, lid, now_iso):
+    l = find(data, lid)
+    l["prev_status"] = l.get("status", "new")
+    l.update(status="removed", decided=now_iso)
+
+
+def restore(data, lid):
+    l = find(data, lid)
+    l["status"] = l.pop("prev_status", "new")
+
+
+def block(data, lid, by_email, by_domain, now_iso):
+    """Blocked leads never come back in any run or channel. n8n reads the same list before enrichment and before sending."""
+    l = find(data, lid)
+    emails, domains = lead_keys(l)
+    rows = []
+    if by_email:
+        rows += [{"company": l.get("company"), "email": e, "domain": "", "at": now_iso} for e in sorted(emails)]
+    if by_domain:
+        rows += [{"company": l.get("company"), "email": "", "domain": d, "at": now_iso} for d in sorted(domains)]
+    if not rows:  # no email or site known: block by company name
+        rows = [{"company": l.get("company"), "email": "", "domain": "", "at": now_iso}]
+    data.setdefault("blocked", []).extend(rows)
+    remove(data, lid, now_iso)
+    return rows
+
+
+def unblock(data, idx):
+    return data.setdefault("blocked", []).pop(idx)
+
+
+def request_enrich(data, lid, kind):
+    """Marks a missing contact for paid enrichment; n8n does it on its next run (pressing the button is Assaf's approval)."""
+    for c in find(data, lid).get("contacts") or []:
+        if c.get("kind") == kind and c.get("status") == "miss":
+            c["enrich"] = True
+            return True
+    return False
+
+
+def cost_today(data, day_iso):
+    row = (data.get("costs") or {}).get(day_iso) or {}
+    return round(sum(float(v or 0) for v in row.values()), 2), row

@@ -1,0 +1,75 @@
+import copy
+import pytest
+from core import partners as P
+
+LEAD = {"id": "a1", "type": "PARTNER_HOT", "company": "Northbeam Ops", "channels": ["email", "linkedin", "bogus"],
+        "points": {"intent": 25, "traction": 18, "sales": 14, "terms": 12, "fit": 9, "fresh": 10, "contact": 99},
+        "contacts": [{"kind": "מייל", "value": "Dana@NorthbeamOps.com", "status": "ok"},
+                     {"kind": "אתר", "value": "https://www.northbeamops.com/about", "status": "ok"},
+                     {"kind": "טלפון", "value": "—", "status": "miss"}], "status": "new"}
+
+
+def data():
+    return {"leads": [copy.deepcopy(LEAD), {"id": "b2", "type": "ADV_IL", "company": "סטודיו", "channels": ["email", "whatsapp"],
+                                            "points": {"intent": 10}, "status": "new"}]}
+
+
+def test_score_caps_each_part():
+    assert P.score(LEAD) == 25 + 18 + 14 + 12 + 9 + 10 + 5
+    assert P.band(91) == "hot" and P.band(70) == "priority" and P.band(55) == "review" and P.band(54) == "low"
+
+
+def test_israeli_advertiser_is_messenger_only():
+    d = data()
+    assert P.channels_for(P.find(d, "b2")) == ["messenger"]
+    assert P.channels_for(P.find(d, "a1")) == ["email", "linkedin"]
+    with pytest.raises(ValueError):
+        P.approve(d, "b2", "email", "", "hi", "t")
+
+
+def test_approve_and_manual():
+    d = data()
+    P.approve(d, "a1", "email", "subj", "body", "t")
+    assert P.find(d, "a1")["status"] == "approved" and P.find(d, "a1")["drafts"]["email"]["body"] == "body"
+    P.approve(d, "b2", "messenger", "", "היי", "t")
+    assert P.find(d, "b2")["status"] == "manual_sent"
+    with pytest.raises(ValueError):
+        P.approve(d, "a1", "email", "", "  ", "t")
+
+
+def test_block_by_domain_hides_other_leads_of_same_company():
+    d = data()
+    d["leads"].append({"id": "c3", "company": "Other", "contacts": [{"kind": "מייל", "value": "ops@northbeamops.com"}], "status": "new"})
+    rows = P.block(d, "a1", by_email=False, by_domain=True, now_iso="t")
+    assert rows == [{"company": "Northbeam Ops", "email": "", "domain": "northbeamops.com", "at": "t"}]
+    assert [l["id"] for l in P.visible(d, "2026-12-13")] == ["b2"]
+    P.unblock(d, 0)
+    assert "c3" in [l["id"] for l in P.visible(d, "2026-12-13")]
+
+
+def test_block_without_contacts_uses_company():
+    d = data()
+    P.block(d, "b2", True, True, "t")
+    assert d["blocked"][0]["company"] == "סטודיו" and P.is_blocked(P.find(d, "b2"), d["blocked"])
+
+
+def test_remove_restore_defer():
+    d = data()
+    P.remove(d, "a1", "t")
+    assert "a1" not in [l["id"] for l in P.visible(d, "2026-12-13")]
+    P.restore(d, "a1")
+    assert P.find(d, "a1")["status"] == "new"
+    P.defer(d, "a1", "2026-12-15", "t")
+    assert "a1" not in [l["id"] for l in P.visible(d, "2026-12-13")]
+    assert "a1" in [l["id"] for l in P.visible(d, "2026-12-15")]
+
+
+def test_request_enrich_only_missing():
+    d = data()
+    assert P.request_enrich(d, "a1", "טלפון") and P.find(d, "a1")["contacts"][2]["enrich"]
+    assert not P.request_enrich(d, "a1", "מייל")
+
+
+def test_cost_today():
+    assert P.cost_today({"costs": {"2026-12-13": {"a": 6, "b": 14.5}}}, "2026-12-13")[0] == 20.5
+    assert P.cost_today({}, "x")[0] == 0
