@@ -179,7 +179,7 @@ def page_overview(store, campaigns):
                  column_config={"המרה לאיש קשר": st.column_config.ProgressColumn("המרה לאיש קשר", format="percent", min_value=0, max_value=1)})
 
 
-def page_campaigns(campaigns):
+def page_campaigns(campaigns, day3=None):
     """Assaf 14 Dec: every campaign we run, one row each, by channel: email, LinkedIn, WhatsApp. Plan = P.CAMPAIGN_PLAN; Smartlead
     status is live when it loads. Read only: starting a campaign stays in Smartlead / HeyReach."""
     st.title("קמפיינים")
@@ -203,6 +203,28 @@ def page_campaigns(campaigns):
                    "הצעד הבא": r["next"]} for r in shown], hide_index=True, width="stretch")
     st.caption("סדר המגע באנגלית: מייל ביום 0, אם אין תשובה בקשת חיבור ב-LinkedIn ביום 3, והודעה 3 שעות אחרי שאישרו. "
                "בישראל: מייל אחד בעברית, ו-WhatsApp או מסנג'ר רק ידנית. לעורכי דין לא פונים בשום ערוץ.")
+    if day3:
+        _day3_box(day3)
+
+
+def _day3_box(day3):
+    st.subheader("LinkedIn ביום 3 · מפרסמי Meta בארה\"ב ובריטניה")
+    st.caption("לחיצה אחת ביום. מעביר לקמפיין HeyReach רק לידים שקיבלו מייל לפני 3 ימים ולא ענו, ויש להם פרופיל LinkedIn. "
+               "מי שכבר הועבר לא יועבר שוב. הקמפיין ב-HeyReach מתחיל רק כשאתה מפעיל אותו שם.")
+    c = st.columns(2)
+    for col, dry, label in ((c[0], True, "מי מוכן היום"), (c[1], False, "Run: להעביר ל-HeyReach")):
+        if col.button(label, key=f"day3_{dry}", type="secondary" if dry else "primary"):
+            try:
+                due, res = day3(dry)
+            except Exception as e:  # noqa: BLE001 - shown to Assaf, never swallowed
+                st.error(f"נכשל: {_e(str(e)[:200])}")
+                continue
+            if not due:
+                st.info("אין היום לידים מוכנים לשלב LinkedIn.")
+            else:
+                st.success(f"{'מוכנים' if dry else 'הועברו ל-HeyReach'}: {len(due)}")
+                st.dataframe([{"עסק": l.get("company_name"), "שם": l.get("first_name"), "LinkedIn": (l.get("custom_fields") or {}).get("linkedin_url")}
+                              for l in due], hide_index=True, width="stretch")
 
 
 def page_inbox(store, rewrite):

@@ -1,14 +1,17 @@
 """LinkedIn BDR (28 Nov): read the BDR campaigns in HeyReach (MCP) and Smartlead (REST), pause/resume HeyReach.
 Never starts a campaign: starting stays with Assaf in HeyReach / Smartlead. No Streamlit here."""
+import datetime as dt
 import json
 import requests
+
+from core import partners as P
 
 HR_URL = "https://mcp.heyreach.io/mcp"
 SL_API = "https://server.smartlead.ai/api/v1"
 PREFIX = "BDR"   # campaigns whose name starts with this are shown
 STATUS_HE = {"IN_PROGRESS": "רץ", "SCHEDULED": "מתוזמן", "PAUSED": "מושהה", "DRAFT": "טיוטה", "DRAFTED": "טיוטה", "ACTIVE": "רץ",
              "FINISHED": "הסתיים", "COMPLETED": "הסתיים", "STOPPED": "נעצר", "FAILED": "נכשל", "CANCELED": "בוטל"}
-ALLOWED = {"pause_campaign", "resume_campaign", "get_all_campaigns", "get_overall_stats", "get_leads_from_list", "get_conversations_v2"}
+ALLOWED = {"add_leads_to_campaign_v2", "pause_campaign", "resume_campaign", "get_all_campaigns", "get_overall_stats", "get_leads_from_list", "get_conversations_v2"}
 
 
 def _sse(text):
@@ -104,3 +107,39 @@ def reply_rows(items):
 
 def replies(key, ids):
     return reply_rows(hr(key, "get_conversations_v2", {"campaignIds": ids, "offset": 0, "limit": 100}).get("items", []))
+
+
+def sl_pages(key, path):
+    """Every row of a paged Smartlead list endpoint (data/offset/limit)."""
+    out, off = [], 0
+    while True:
+        rows = sl(key, f"{path}?offset={off}&limit=100").get("data") or []
+        out += rows
+        if len(rows) < 100:
+            return out
+        off += 100
+
+
+def sl_post(key, path, body):
+    r = requests.post(SL_API + path, params={"api_key": key}, json=body, timeout=60, headers={"User-Agent": "curl/8.4.0"})
+    r.raise_for_status()
+    return r.json()
+
+
+def day3_push(sl_key, hr_key, now, dry=False, cfg=P.LI_DAY3):
+    """Run button (Assaf 14 Dec): Meta advertiser leads emailed 3+ days ago with no reply -> HeyReach campaign, then mark them
+    li_pushed in Smartlead so a second press never sends them twice. dry=True only counts. Returns (due leads, HeyReach result)."""
+    leads, stats = [], []
+    for cid in cfg["smartlead"]:
+        leads += [{**x["lead"], "_cid": cid} for x in sl_pages(sl_key, f"/campaigns/{cid}/leads")]
+        stats += sl_pages(sl_key, f"/campaigns/{cid}/statistics")
+    due = P.day3_leads(stats, leads, now, cfg["days"])
+    if dry or not due:
+        return due, None
+    res = [hr(hr_key, "add_leads_to_campaign_v2", {"campaignId": cfg["heyreach_campaign"],
+              "accountLeadPairs": [P.heyreach_pair(l, cfg["sender"]) for l in due[i:i + 100]]}) for i in range(0, len(due), 100)]
+    day = now.date().isoformat()
+    for l in due:
+        sl_post(sl_key, f"/campaigns/{l['_cid']}/leads/{l['id']}", {"email": l["email"], "first_name": l.get("first_name") or "",
+                "custom_fields": {**(l.get("custom_fields") or {}), "li_pushed": day}})
+    return due, res

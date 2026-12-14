@@ -10,6 +10,7 @@ lead = {"id","type","domain","market","company","name","role","source","url","ag
         "channels": [email|linkedin|whatsapp|messenger|fb], "drafts": {channel: {"subject","body"}},
         "status": new|approved|manual_sent|later|removed, "later_until", "decided"}
 """
+import datetime as dt
 import re
 
 TYPES = {"PARTNER_HOT": "שותף · חם", "PARTNER_COLD": "שותף · קר (עומס)", "HIRE": "מגייס", "SETTER": "סטר/קלוזר",
@@ -302,3 +303,36 @@ def plan_rows(plan, sl=(), hr=()):
 def channel_counts(plan):
     """How many planned campaigns use each channel (anything but '—')."""
     return {ch: sum((c.get(ch) or "—") != "—" for c in plan) for ch in ("email", "linkedin", "whatsapp")}
+
+
+# Assaf 14 Dec: LinkedIn day 3 for the Meta advertiser campaigns. A Run button, never a schedule; HeyReach campaign 817222 stays
+# DRAFT until Assaf starts it in HeyReach.
+LI_DAY3 = {"heyreach_campaign": 817222, "sender": 251747, "smartlead": (4834455, 4834456), "days": 3}
+
+
+def day3_leads(stats, leads, now, days=3):
+    """Leads due for the LinkedIn step: emailed at least `days` ago, no reply, bounce or unsubscribe, a LinkedIn URL, not sent yet.
+    stats = Smartlead /statistics rows; leads = Smartlead lead objects (custom_fields hold linkedin_url and li_pushed)."""
+    sent = {}
+    for s in stats:
+        e = (s.get("lead_email") or "").lower()
+        if s.get("reply_time") or s.get("is_unsubscribed") or s.get("is_bounced"):
+            sent[e] = None  # stopped by email: never goes to LinkedIn
+        elif s.get("sent_time") and e not in sent:
+            sent[e] = s["sent_time"]
+    cutoff = now - dt.timedelta(days=days)
+    out = []
+    for l in leads:
+        cf = l.get("custom_fields") or {}
+        t = sent.get((l.get("email") or "").lower())
+        if cf.get("linkedin_url") and not cf.get("li_pushed") and t and dt.datetime.fromisoformat(t.replace("Z", "+00:00")) <= cutoff:
+            out.append(l)
+    return out
+
+
+def heyreach_pair(lead, sender):
+    cf = lead.get("custom_fields") or {}
+    company = lead.get("company_name") or ""
+    return {"linkedInAccountId": sender, "lead": {"firstName": lead.get("first_name") or "", "companyName": company,
+            "emailAddress": lead.get("email"), "profileUrl": cf["linkedin_url"], "position": cf.get("li_title") or "",
+            "customUserFields": [{"name": "company", "value": company}]}}

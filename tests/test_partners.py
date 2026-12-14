@@ -161,3 +161,19 @@ def test_plan_rows_live_status_replaces_planned():
 def test_campaign_plan_rows_are_complete():
     for c in P.CAMPAIGN_PLAN:
         assert c["status"] in P.PLAN_STATUS and all(c.get(k) for k in ("name", "icp", "market", "email", "linkedin", "whatsapp")), c
+
+
+def test_day3_leads_picks_only_quiet_leads_emailed_3_days_ago():
+    import datetime as dt
+    now = dt.datetime(2026, 12, 17, 12, tzinfo=dt.timezone.utc)
+    old, new = "2026-12-14T10:00:00.000Z", "2026-12-16T10:00:00.000Z"
+    stats = [{"lead_email": "a@x.com", "sent_time": old}, {"lead_email": "b@x.com", "sent_time": new},
+             {"lead_email": "c@x.com", "sent_time": old, "reply_time": new}, {"lead_email": "d@x.com", "sent_time": old},
+             {"lead_email": "e@x.com", "sent_time": old}]
+    li = {"linkedin_url": "https://linkedin.com/in/a"}
+    leads = [{"email": "a@x.com", "custom_fields": li}, {"email": "b@x.com", "custom_fields": li},
+             {"email": "c@x.com", "custom_fields": li}, {"email": "d@x.com", "custom_fields": {}},
+             {"email": "e@x.com", "custom_fields": {**li, "li_pushed": "2026-12-16"}}, {"email": "f@x.com", "custom_fields": li}]
+    assert [l["email"] for l in P.day3_leads(stats, leads, now)] == ["a@x.com"]
+    pair = P.heyreach_pair({"email": "a@x.com", "first_name": "Al", "company_name": "Acme", "custom_fields": li}, 251747)
+    assert pair["linkedInAccountId"] == 251747 and pair["lead"]["customUserFields"] == [{"name": "company", "value": "Acme"}]

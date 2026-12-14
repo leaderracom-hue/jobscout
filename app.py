@@ -4000,9 +4000,18 @@ def leaderra_campaigns():
     return out
 
 
+def leaderra_day3(dry):
+    """LinkedIn day-3 Run button: see core.bdr.day3_push."""
+    from core import bdr
+    sl_key, hr_key = secret("SMARTLEAD_API_KEY"), secret("HEYREACH_MCP_KEY")
+    if not (sl_key and hr_key):
+        raise RuntimeError("חסר מפתח Smartlead או HeyReach ב-Streamlit secrets")
+    return bdr.day3_push(sl_key, hr_key, dt.datetime.now(dt.timezone.utc), dry=dry)
+
+
 LDR_PAGES = [
     st.Page(lambda: LP.page_overview(_LDR, leaderra_campaigns), title="סקירת Outreach", icon=":material/dashboard:", url_path="leaderra-overview"),
-    st.Page(lambda: LP.page_campaigns(leaderra_campaigns), title="קמפיינים", icon=":material/campaign:", url_path="leaderra-campaigns"),
+    st.Page(lambda: LP.page_campaigns(leaderra_campaigns, leaderra_day3), title="קמפיינים", icon=":material/campaign:", url_path="leaderra-campaigns"),
     st.Page(lambda: LP.page_tasks(_LDR, leaderra_apify_today), title="המשימות שלי", icon=":material/task_alt:", url_path="leaderra-tasks"),
     st.Page(lambda: LP.page_inbox(_LDR, leaderra_rewrite), title="תיבת סיגנלים", icon=":material/radar:", url_path="leaderra"),
     st.Page(lambda: LP.page_queues(_LDR), title="תורי שליחה", icon=":material/outbox:", url_path="leaderra-queues"),
