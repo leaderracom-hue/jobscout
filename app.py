@@ -3858,14 +3858,10 @@ def page_content():
             st.caption(f"{it.get('channel', '')} · {it.get('created', '')} · {CONTENT_STATUS.get(status, status)}")
             if it.get("note"):
                 st.info(f"הערה לתיקון: {it['note']}", icon="✏️")
-            left, right = st.columns([2, 3])
-            if it.get("image"):
-                left.image(content_file(it["image"]), width="stretch")
-            text = content_file(it["text"]).decode("utf-8")
-            text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # site frontmatter
-            text = re.sub(r"^!\[.*$|^<!--.*-->$", "", text, flags=re.M)  # image is shown on the left; cta marker
-            with right.container(height=520):
-                st.markdown(f"<div dir='ltr' style='text-align:left'>\n\n{text}\n\n</div>", unsafe_allow_html=True)
+            if it.get("posts"):  # 14 Dec: full post package (both images, reader card, open questions, files)
+                _content_rich(it)
+            else:
+                _content_simple(it)
             note = st.text_area("מה לתקן?", key=f"cnote_{cid}", placeholder="כתוב כאן מה לשנות ואז לחץ תקן")
             a, b = st.columns(2)
             if a.button("אשר", key=f"cok_{cid}", type="primary", width="stretch", disabled=status == "approved"):
@@ -3879,6 +3875,60 @@ def page_content():
                     st.rerun()
                 else:
                     st.info("השמירה נכשלה. נסה שוב בעוד דקה.", icon="⚠️")
+
+
+def _rtl(text):
+    return "rtl" if re.search(r"[֐-׿]", text[:200]) else "ltr"
+
+
+def _content_rich(it):
+    cid = it["id"]
+    chips = [f"מילת תגובה: {it['cta']}" if it.get("cta") else "", f"סיכוי לליד: {it['odds']}" if it.get("odds") else ""]
+    st.caption(" · ".join(c for c in chips if c))
+    q, f = st.columns(2)
+    if it.get("questions"):
+        q.warning("**צריך ממך**\n\n" + "\n".join(f"{n}. {x}" for n, x in enumerate(it["questions"], 1)), icon="❓")
+    if it.get("fixed"):
+        f.success("**מה המבקר תיקן**\n\n" + "\n".join(f"- {x}" for x in it["fixed"]), icon="✅")
+    cols = st.columns(len(it.get("images", [])) or 1)
+    for c, im in zip(cols, it.get("images", [])):
+        c.image(content_file(im["path"]), caption=im.get("caption", ""), width="stretch")
+    if it.get("reader"):
+        with st.expander("כרטיס קורא: מי יקרא, למה זה ידליק אותו, מה הסיכוי לליד"):
+            rc = content_file(it["reader"]).decode("utf-8")
+            st.markdown(re.sub(r"\A# .*\n", "", rc))
+    main = [p for p in it["posts"] if "קבוצות" not in p["label"] and "Group" not in p["label"]]
+    groups = [p for p in it["posts"] if p not in main]
+    for grp, box in ((main, st.container()), (groups, st.expander("גרסאות לקבוצות") if groups else None)):
+        if not grp:
+            continue
+        cols = box.columns(len(grp))
+        for c, p in zip(cols, grp):
+            t = content_file(p["path"]).decode("utf-8")
+            with c:
+                st.markdown(f"**{p['label']}**")
+                with st.container(height=460):
+                    st.markdown(f"<div dir='{_rtl(t)}' style='white-space:pre-wrap'>{E(t)}</div>", unsafe_allow_html=True)
+                _copy_button(t, f"cp_{cid}_{p['path']}")
+    if it.get("landing"):
+        with st.expander("דף הנחיתה"):
+            t = content_file(it["landing"]).decode("utf-8")
+            st.markdown(f"<div dir='{_rtl(t)}'>\n\n{t}\n\n</div>", unsafe_allow_html=True)
+    if it.get("magnets"):
+        with st.expander(f"הליד מגנט: קבצים להורדה ({len(it['magnets'])})"):
+            for m in it["magnets"]:
+                st.download_button(m.rsplit("/", 1)[-1], content_file(m), file_name=m.rsplit("/", 1)[-1], key=f"dl_{cid}_{m}")
+
+
+def _content_simple(it):
+    left, right = st.columns([2, 3])
+    if it.get("image"):
+        left.image(content_file(it["image"]), width="stretch")
+    text = content_file(it["text"]).decode("utf-8")
+    text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)  # site frontmatter
+    text = re.sub(r"^!\[.*$|^<!--.*-->$", "", text, flags=re.M)  # image is shown on the left; cta marker
+    with right.container(height=520):
+        st.markdown(f"<div dir='ltr' style='text-align:left'>\n\n{text}\n\n</div>", unsafe_allow_html=True)
 
 
 PAGES = {
