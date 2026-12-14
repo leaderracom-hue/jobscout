@@ -130,3 +130,34 @@ def test_adv_il_linkedin_only_when_not_local_and_pause():
     d = P.set_paused({}, True, "2026-12-13 23:40")
     assert d["paused"] is True and d["paused_at"] == "2026-12-13 23:40"
     assert P.set_paused(d, False, "x")["paused"] is False
+
+
+def test_funnel_counts_each_stage_per_source_and_type():
+    d = {"leads": [
+        {"source": "Drushim", "type": "SETTER", "market": "IL", "status": "new", "contacts": []},
+        {"source": "Drushim", "type": "SETTER", "market": "IL", "status": "approved", "approved_channel": "email", "sent_at": "T",
+         "contacts": [{"kind": "מייל", "status": "ok"}]},
+        {"source": "Drushim", "type": "SETTER", "market": "IL", "status": "removed", "approved_channel": "email", "sent_at": "T",
+         "replied_at": "T2", "contacts": [{"kind": "מייל", "status": "ok"}]},
+        {"source": "Crustdata", "type": "HIRE", "market": "US", "status": "manual_sent", "contacts": [{"kind": "אתר", "status": "ok"}]}]}
+    f = P.funnel(d)
+    assert [r["source"] for r in f] == ["Drushim", "Crustdata"]
+    assert {k: f[0][k] for k in ("found", "contact", "approved", "sent", "replied")} == {"found": 3, "contact": 2, "approved": 2, "sent": 2, "replied": 1}
+    assert (f[1]["icp"], f[1]["contact"], f[1]["approved"], f[1]["sent"]) == ("מגייס", 0, 1, 1)
+
+
+def test_plan_rows_live_status_replaces_planned():
+    plan = [{"name": "a", "status": "ready", "leads": 5, "sl": 11, "email": "x", "linkedin": "—", "whatsapp": "—"},
+            {"name": "b", "status": "live", "leads": 0, "sl": (21, 22), "email": "y", "linkedin": "z", "whatsapp": "—"},
+            {"name": "c", "status": "idea", "email": "—", "linkedin": "—", "whatsapp": "w"}]
+    sl = [{"id": 11, "status": "ACTIVE", "status_he": "פעיל", "leads": 40}, {"id": 22, "status": "PAUSED", "status_he": "מושהה", "leads": 3}]
+    a, b, c = P.plan_rows(plan, sl)
+    assert (a["status_text"], a["leads_now"], a["from_live"]) == ("פעיל", 40, True)
+    assert (b["status_text"], b["leads_now"], b["sl_text"]) == ("מושהה", 3, "21 / 22")
+    assert (c["status_text"], c["leads_now"], c["sl_text"], c["from_live"]) == ("מתוכנן", 0, "—", False)
+    assert P.channel_counts(plan) == {"email": 2, "linkedin": 1, "whatsapp": 1}
+
+
+def test_campaign_plan_rows_are_complete():
+    for c in P.CAMPAIGN_PLAN:
+        assert c["status"] in P.PLAN_STATUS and all(c.get(k) for k in ("name", "icp", "market", "email", "linkedin", "whatsapp")), c

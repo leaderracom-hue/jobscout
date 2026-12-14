@@ -208,6 +208,30 @@ def hot_in_queue(data, today_iso):
     return sum(1 for l in visible(data, today_iso) if l.get("status") == "new" and band(score(l)) == "hot")
 
 
+# Assaf 14 Dec (approved mockup): "סקירת Outreach" page = today's HIRE/SETTER signals + campaign status + funnel per source and ICP.
+SIGNAL_TYPES = ("HIRE", "SETTER")
+
+
+def has_contact(lead):
+    return any(c.get("status") == "ok" and c.get("kind") in ("מייל", "טלפון") for c in lead.get("contacts") or [])
+
+
+def funnel(data):
+    """found -> contact -> approved -> sent -> replied, one row per (source, type, market). Counts every lead, removed ones too,
+    since a reply can remove a lead (replied_at stays). Fields as written by the n8n send/replies flows."""
+    rows = {}
+    for l in data.get("leads") or []:
+        k = (l.get("source") or "—", l.get("type") or "—", l.get("market") or "—")
+        r = rows.setdefault(k, {"source": k[0], "icp": TYPES.get(k[1], k[1]), "market": k[2],
+                                "found": 0, "contact": 0, "approved": 0, "sent": 0, "replied": 0})
+        r["found"] += 1
+        r["contact"] += has_contact(l)
+        r["approved"] += bool(l.get("approved_channel")) or l.get("status") in ("approved", "manual_sent")
+        r["sent"] += bool(l.get("sent_at")) or l.get("status") == "manual_sent"
+        r["replied"] += bool(l.get("replied_at"))
+    return sorted(rows.values(), key=lambda r: -r["found"])
+
+
 def apify_spent_on(usage, day_iso):
     """Spend on one UTC day from GET /v2/users/me/usage/monthly (data.dailyServiceUsages[].date / totalUsageCreditsUsd)."""
     rows = ((usage or {}).get("data") or {}).get("dailyServiceUsages") or []
@@ -217,3 +241,64 @@ def apify_spent_on(usage, day_iso):
 def apify_allowance(spent, cap=APIFY_DAILY_CAP):
     """What a new run may still spend today; 0 means do not start it."""
     return max(0.0, round(cap - float(spent or 0), 4))
+
+
+# Assaf 14 Dec: "קמפיינים" tab = every campaign we run, per channel (email / LinkedIn / WhatsApp). Plan of record from the
+# leaderra-icp-funnel skill (13 Dec) + campaign notes. Counts only, no lead data (public repo). sl / hr = Smartlead / HeyReach ids:
+# when the live status loads it replaces the planned status. Edit this list when a campaign is added or changes.
+PLAN_STATUS = {"live": "פעיל", "ready": "מוכן, מחכה להפעלה שלך", "draft": "טיוטה", "build": "בבנייה", "idea": "מתוכנן", "none": "—"}
+CAMPAIGN_PLAN = [
+    {"name": "סוכנויות AI · ספק white-label", "icp": "PARTNER", "market": "US/UK/CA/AU", "leads": 200, "status": "live",
+     "email": "מייל היכרות אחד · Smartlead", "sl": 4830281,
+     "linkedin": "יום 3: בקשת חיבור ← +3 שעות הודעה", "whatsapp": "—",
+     "next": "בדיקה אחרי 2 ימי עסקים: יעד 2% תשובות חיוביות (4 מתוך 200)"},
+    {"name": "מפרסמי Meta · ישראל", "icp": "ADVERTISER", "market": "IL", "leads": 113, "status": "live", "sl": 4834451,
+     "email": "מייל אחד בעברית · Smartlead HE",
+     "linkedin": "רק לעסק לא מקומי · בעברית", "whatsapp": "ידני: כפתור wa.me / מסנג'ר",
+     "next": "קמפיין 4834451 טעון · 25 ליום · פעיל מ-14.12"},
+    {"name": "מפרסמי Meta · ארה\"ב", "icp": "ADVERTISER", "market": "US", "leads": 191, "status": "live", "sl": 4834455,
+     "email": "יום 0: מייל אחד · Smartlead",
+     "linkedin": "יום 3: בקשת חיבור ← +3 שעות הודעה", "whatsapp": "—",
+     "next": "קמפיין 4834455 טעון · 35 ליום · פעיל מ-14.12"},
+    {"name": "מפרסמי Meta · בריטניה", "icp": "ADVERTISER", "market": "UK", "leads": 47, "status": "live", "sl": 4834456,
+     "email": "יום 0: מייל אחד · Smartlead",
+     "linkedin": "יום 3: בקשת חיבור ← +3 שעות הודעה", "whatsapp": "—",
+     "next": "קמפיין 4834456 טעון · 15 ליום · פעיל מ-14.12"},
+    {"name": "סוכנויות שיווק · ישראל", "icp": "PARTNER", "market": "IL", "leads": 27, "status": "live",
+     "email": "2 מיילים (יום 0, יום 7) · Smartlead", "sl": 4779287,
+     "linkedin": "בעברית, אחרי המייל", "whatsapp": "—", "next": ""},
+    {"name": "סוכנויות שיווק · ארה\"ב", "icp": "PARTNER", "market": "US", "leads": 17, "status": "live",
+     "email": "2 מיילים (יום 0, יום 7) · Smartlead", "sl": 4779288,
+     "linkedin": "יום 3: בקשת חיבור ← +3 שעות הודעה", "whatsapp": "—", "next": ""},
+    {"name": "יועצי משכנתאות · ישראל", "icp": "PARTNER", "market": "IL", "leads": 0, "status": "draft",
+     "email": "מייל היכרות · Smartlead", "sl": 4779290,
+     "linkedin": "—", "whatsapp": "—", "next": "אין לידים טעונים"},
+    {"name": "מגייסי SDR / סטרים (HIRE)", "icp": "HIRE", "market": "US + IL", "leads": 10, "status": "build",
+     "email": "תבנית HIRING-SDR · Smartlead", "linkedin": "יום 3: בקשת חיבור ← +3 שעות הודעה", "whatsapp": "—",
+     "next": "התבנית מחכה לאישור שלך · ישראל: 48 חברות מדרושים"},
+    {"name": "סטרים וקלוזרים (SETTER)", "icp": "SETTER", "market": "US", "leads": 0, "status": "idea",
+     "email": "—", "linkedin": "חיבור עם הערה \"same field\" ← הודעה", "whatsapp": "—",
+     "next": "מקורות מ-Skool, איסוף ידני בלבד"},
+    {"name": "לידים מהאתר (popup)", "icp": "INBOUND", "market": "EN + HE", "leads": 0, "status": "live",
+     "email": "רצף E0–E4 (ימים 0/2/5/9/14) · Smartlead", "sl": (4761251, 4761252),
+     "linkedin": "—", "whatsapp": "—", "next": "רק לידים שנרשמו בעצמם"},
+]
+
+
+def plan_rows(plan, sl=(), hr=()):
+    """One row per planned campaign. A live Smartlead status (by id) replaces the planned one; channels stay as planned."""
+    live = {c.get("id"): c for c in list(sl) + list(hr)}
+    out = []
+    for c in plan:
+        ids = c.get("sl") if isinstance(c.get("sl"), tuple) else (c.get("sl"),)
+        hits = [live[i] for i in ids if i in live]
+        status = " / ".join(h.get("status_he") or h.get("status") for h in hits) if hits else PLAN_STATUS.get(c["status"], c["status"])
+        leads = sum(int(h.get("leads") or 0) for h in hits) if hits else c.get("leads", 0)
+        out.append({**c, "status_text": status, "leads_now": leads, "from_live": bool(hits),
+                    "sl_text": " / ".join(str(i) for i in ids if i) or "—"})
+    return out
+
+
+def channel_counts(plan):
+    """How many planned campaigns use each channel (anything but '—')."""
+    return {ch: sum((c.get(ch) or "—") != "—" for c in plan) for ch in ("email", "linkedin", "whatsapp")}

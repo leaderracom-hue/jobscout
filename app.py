@@ -3979,7 +3979,30 @@ def leaderra_run_hook(key):
         return False
 
 
+@st.cache_data(ttl=300, show_spinner="טוען קמפיינים…")
+def leaderra_campaigns():
+    """Every Smartlead (active/paused/draft) and HeyReach campaign, read only. One provider failing does not hide the other."""
+    from core import bdr
+    out = {"hr": [], "sl": [], "errors": {}}
+    hr_key, sl_key = secret("HEYREACH_MCP_KEY"), secret("SMARTLEAD_API_KEY")
+    try:
+        out["hr"] = [bdr.card(c) for c in bdr.hr_campaigns(hr_key, prefix="")] if hr_key else []
+    except Exception as e:
+        out["errors"]["hr"] = _redact(e)[:160]
+    try:
+        out["sl"] = [{**c, "status_he": bdr.STATUS_HE.get(c["status"], c["status"])}
+                     for c in bdr.sl_campaigns(sl_key, prefix="", statuses=("ACTIVE", "PAUSED", "DRAFTED"))] if sl_key else []
+    except Exception as e:
+        out["errors"]["sl"] = _redact(e)[:160]
+    for k, key in (("hr", hr_key), ("sl", sl_key)):
+        if not key:
+            out["errors"][k] = "חסר מפתח ב-Streamlit secrets"
+    return out
+
+
 LDR_PAGES = [
+    st.Page(lambda: LP.page_overview(_LDR, leaderra_campaigns), title="סקירת Outreach", icon=":material/dashboard:", url_path="leaderra-overview"),
+    st.Page(lambda: LP.page_campaigns(leaderra_campaigns), title="קמפיינים", icon=":material/campaign:", url_path="leaderra-campaigns"),
     st.Page(lambda: LP.page_tasks(_LDR, leaderra_apify_today), title="המשימות שלי", icon=":material/task_alt:", url_path="leaderra-tasks"),
     st.Page(lambda: LP.page_inbox(_LDR, leaderra_rewrite), title="תיבת סיגנלים", icon=":material/radar:", url_path="leaderra"),
     st.Page(lambda: LP.page_queues(_LDR), title="תורי שליחה", icon=":material/outbox:", url_path="leaderra-queues"),

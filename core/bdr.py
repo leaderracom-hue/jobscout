@@ -40,9 +40,9 @@ def sl(key, path):
     return r.json()
 
 
-def hr_campaigns(key):
+def hr_campaigns(key, prefix=PREFIX):
     items = hr(key, "get_all_campaigns", {"offset": 0, "limit": 100}).get("items", [])   # shortcut: first 100 campaigns only, page if the account grows
-    return [c for c in items if (c.get("name") or "").startswith(PREFIX)]
+    return [c for c in items if (c.get("name") or "").startswith(prefix)]
 
 
 def hr_stats(key, ids):
@@ -50,10 +50,11 @@ def hr_stats(key, ids):
     return (s or {}).get("overallStats") or {}
 
 
-def sl_campaigns(key):
+def sl_campaigns(key, prefix=PREFIX, statuses=None):
+    """statuses: only campaigns in these list statuses (e.g. ACTIVE), so a full account does not cost one analytics call per campaign."""
     out = []
     for c in sl(key, "/campaigns"):
-        if (c.get("name") or "").startswith(PREFIX):
+        if (c.get("name") or "").startswith(prefix) and (not statuses or c.get("status") in statuses):
             a = sl(key, f"/campaigns/{c['id']}/analytics")
             out.append({"id": c["id"], "name": c["name"], "status": a.get("status") or c.get("status"),
                         "leads": (a.get("campaign_lead_stats") or {}).get("total", 0), **{k: int(a.get(k) or 0) for k in ("sent_count", "open_count", "reply_count", "bounce_count")}})

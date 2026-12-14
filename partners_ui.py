@@ -96,6 +96,115 @@ def _do(store, fn, message, ok):
     st.info("השמירה נכשלה. נסה שוב בעוד דקה.", icon="⚠️")
 
 
+CHANNEL_HINT = {"US": "מייל ← LinkedIn", "UK": "מייל ← LinkedIn", "IL": "עברית · מייל + LinkedIn"}
+LIVE = ("IN_PROGRESS", "SCHEDULED", "ACTIVE")
+
+
+def page_overview(store, campaigns):
+    """Assaf 14 Dec (approved mockup): all Leaderra outreach on one page. campaigns() -> {"hr": [bdr.card], "sl": [sl row], "errors": {name: text}}.
+    Read only: starting or pausing a campaign stays in Smartlead / HeyReach."""
+    data = store.get()
+    st.title("סקירת Outreach")
+    st.caption("כל ה-Outreach של Leaderra במסך אחד. הרצה ידנית בלבד, כל שליחה רק אחרי אישור שלך.")
+    _banner(store, data)
+    today = _now().date().isoformat()
+    sig = [l for l in P.visible(data, today) if l.get("type") in P.SIGNAL_TYPES]
+    world = [l for l in sig if l.get("market") != "IL"]
+    il = [l for l in sig if l.get("market") == "IL"]
+    camp = campaigns()
+    waiting = sum(1 for l in P.visible(data, today) if l.get("status") == "new")
+    c = st.columns(4)
+    c[0].metric("סיגנלים HIRE/SETTER", len(sig), help=f"{len(world)} עולמי · {len(il)} ישראל")
+    c[1].metric("עם מייל/טלפון מאומת", f"{sum(map(P.has_contact, sig))}/{len(sig)}")
+    c[2].metric("קמפיינים פעילים", sum(x.get("status") in LIVE for x in camp["hr"] + camp["sl"]))
+    c[3].metric("מחכים לאישור שלך", waiting)
+
+    st.subheader("סיגנלים של היום · HIRE / SETTER")
+    st.caption("חברות שמגייסות SDR או מתאמי פגישות. איש הקשר: מי שפרסם את הפוסט, או המנכ\"ל/VP של החברה שפרסמה את המשרה.")
+    market = st.segmented_control("שוק", ["world", "il"], format_func={"world": f"עולמי · {len(world)}", "il": f"ישראל · {len(il)}"}.get,
+                                  default="world", key="ovr_market", label_visibility="collapsed")
+    rows = il if market == "il" else world
+    if not rows:
+        st.info("אין סיגנלים HIRE/SETTER בשוק הזה עדיין.")
+    else:
+        st.dataframe([{"חברה": l.get("company"), "איש קשר": l.get("name"), "תפקיד": l.get("role"), "סיגנל": l.get("quote"),
+                       "מקור": l.get("source"), "שוק": l.get("market"), "מייל/טלפון": "מאומת" if P.has_contact(l) else "חסר",
+                       "ערוץ": CHANNEL_HINT.get(l.get("market"), "LinkedIn בלבד"), "סטטוס": P.STATUS.get(l.get("status"), l.get("status"))}
+                      for l in rows], hide_index=True, width="stretch")
+        st.caption("פתיחת הכרטיס, הטיוטה ו\"אשר ושלח לתור\" נשארים בתיבת הסיגנלים.")
+        missing = sum(not P.has_contact(l) for l in rows)
+        if missing:
+            st.warning(f"ל-{missing} מהם אין עדיין מייל או טלפון מאומת. ההעשרה מתבצעת מהכרטיס בתיבת הסיגנלים.")
+
+    st.subheader("סטטוס קמפיינים")
+    st.caption("קריאה בלבד. הפעלה והשהיה נשארות אצלך בתוך Smartlead ו-HeyReach.")
+    a, b = st.columns(2)
+    with a.container(border=True):
+        st.markdown("**Smartlead · מייל**")
+        if "sl" in camp["errors"]:
+            st.warning(f"Smartlead לא זמין: {_e(camp['errors']['sl'])}")
+        for x in camp["sl"]:
+            live = x.get("status") in LIVE
+            cls = "t-ok" if live else "t-no" if x.get("status") == "PAUSED" else "tag"
+            st.markdown(f"<span class='tag {cls}'>{_e(x.get('status_he'))}</span> **{x['id']} · {_e(x['name'])}**<br>"
+                        f"<span class='sub'>{x['leads']} לידים · נשלחו {x['sent_count']} · ענו {x['reply_count']} · חזרו {x['bounce_count']}</span>",
+                        unsafe_allow_html=True)
+        if not camp["sl"] and "sl" not in camp["errors"]:
+            st.caption("אין קמפיינים פעילים, מושהים או בטיוטה.")
+    with b.container(border=True):
+        st.markdown("**HeyReach · LinkedIn**")
+        if "hr" in camp["errors"]:
+            st.warning(f"HeyReach לא זמין: {_e(camp['errors']['hr'])}")
+        shown = [x for x in camp["hr"] if x.get("status") in LIVE + ("PAUSED",)]
+        for x in shown:
+            cls = "t-ok" if x.get("status") in LIVE else "t-no"
+            st.markdown(f"<span class='tag {cls}'>{_e(x['status_he'])}</span> **{x['id']} · {_e(x['name'])}**<br>"
+                        f"<span class='sub'>{x['leads']} לידים · בתהליך {x['in_progress']} · הסתיימו {x['finished']}</span>",
+                        unsafe_allow_html=True)
+        rest = len(camp["hr"]) - len(shown)
+        if rest:
+            st.caption(f"עוד {rest} קמפיינים בטיוטה או שהסתיימו.")
+        elif not shown and "hr" not in camp["errors"]:
+            st.caption("אין קמפיינים.")
+
+    st.subheader("משפך לפי מקור ו-ICP")
+    st.caption("נמצא ← איש קשר ← אושר ← נשלח ← השיב. נספר מתוך leaderra.json, כולל לידים שהוסרו.")
+    f = P.funnel(data)
+    if not f:
+        st.info("עוד אין לידים.")
+        return
+    st.dataframe([{"מקור": r["source"], "שוק": r["market"], "ICP": r["icp"], "נמצא": r["found"], "איש קשר": r["contact"],
+                   "אושר": r["approved"], "נשלח": r["sent"], "השיב": r["replied"], "המרה לאיש קשר": r["contact"] / r["found"]} for r in f],
+                 hide_index=True, width="stretch",
+                 column_config={"המרה לאיש קשר": st.column_config.ProgressColumn("המרה לאיש קשר", format="percent", min_value=0, max_value=1)})
+
+
+def page_campaigns(campaigns):
+    """Assaf 14 Dec: every campaign we run, one row each, by channel: email, LinkedIn, WhatsApp. Plan = P.CAMPAIGN_PLAN; Smartlead
+    status is live when it loads. Read only: starting a campaign stays in Smartlead / HeyReach."""
+    st.title("קמפיינים")
+    st.caption("כל הקמפיינים לפי ערוץ: מייל, LinkedIn, WhatsApp. קריאה בלבד, ההפעלה נשארת אצלך.")
+    camp = campaigns()
+    rows = P.plan_rows(P.CAMPAIGN_PLAN, camp["sl"], camp["hr"])
+    if "sl" in camp["errors"]:
+        st.warning(f"Smartlead לא זמין ({_e(camp['errors']['sl'])}), אז הסטטוס מוצג לפי התוכנית.")
+    n = P.channel_counts(P.CAMPAIGN_PLAN)
+    c = st.columns(4)
+    c[0].metric("קמפיינים", len(rows), help=f"{sum(r['status'] == 'live' for r in rows)} פעילים · "
+                                             f"{sum(r['status'] == 'ready' for r in rows)} מוכנים להפעלה")
+    c[1].metric("עם מייל", n["email"])
+    c[2].metric("עם LinkedIn", n["linkedin"])
+    c[3].metric("עם WhatsApp", n["whatsapp"], help="WhatsApp ידני בלבד: אתה שולח מכפתור wa.me")
+    pick = st.segmented_control("ערוץ", ["all", "email", "linkedin", "whatsapp"], default="all", key="cmp_ch", label_visibility="collapsed",
+                                format_func={"all": "הכל", "email": "מייל", "linkedin": "LinkedIn", "whatsapp": "WhatsApp"}.get)
+    shown = [r for r in rows if pick in (None, "all") or (r.get(pick) or "—") != "—"]
+    st.dataframe([{"קמפיין": r["name"], "ICP": r["icp"], "שוק": r["market"], "סטטוס": r["status_text"], "לידים": r["leads_now"],
+                   "מייל": r["email"], "LinkedIn": r["linkedin"], "WhatsApp": r["whatsapp"], "Smartlead": r["sl_text"],
+                   "הצעד הבא": r["next"]} for r in shown], hide_index=True, width="stretch")
+    st.caption("סדר המגע באנגלית: מייל ביום 0, אם אין תשובה בקשת חיבור ב-LinkedIn ביום 3, והודעה 3 שעות אחרי שאישרו. "
+               "בישראל: מייל אחד בעברית, ו-WhatsApp או מסנג'ר רק ידנית. לעורכי דין לא פונים בשום ערוץ.")
+
+
 def page_inbox(store, rewrite):
     data = store.get()
     st.title("תיבת סיגנלים")
@@ -104,7 +213,7 @@ def page_inbox(store, rewrite):
     today = _now().date().isoformat()
     leads = P.visible(data, today)
     scores = [P.score(l) for l in leads]
-    reach = sum(1 for l in leads if any(c.get("status") == "ok" and c.get("kind") in ("מייל", "טלפון") for c in l.get("contacts") or []))
+    reach = sum(map(P.has_contact, leads))
     c = st.columns(5)
     c[0].metric("חמים (85+)", sum(s >= 85 for s in scores))
     c[1].metric("עדיפות (70–84)", sum(70 <= s < 85 for s in scores))
