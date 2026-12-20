@@ -154,6 +154,23 @@ export async function workable(query, { pages = 3 } = {}) {
   return { items: out, log: { ...log, kept: out.length } };
 }
 
+// 20 Dec: Workable's public API also lists jobs by place. location=Israel returns the Israeli postings (any arrangement), $0.
+export async function workableIL(query, { pages = 3 } = {}) {
+  const out = []; const log = { pages: 0 }; let token = "";
+  for (let p = 0; p < pages; p++) {
+    const j = await getJson(`https://jobs.workable.com/api/v1/jobs?query=${encodeURIComponent(query)}&location=Israel${token ? "&pageToken=" + encodeURIComponent(token) : ""}`);
+    if (!j) { log.error = "request failed"; break; }
+    log.pages++;
+    for (const x of j.jobs || []) {
+      if (!/israel/i.test(x.location?.countryName || "")) continue; // the API can pad results with other countries
+      out.push({ title: x.title, company: x.company?.title || "", location: [x.location?.city, x.location?.countryName].filter(Boolean).join(", "),
+        posted: iso(x.created), url: x.url, desc: strip([x.description, x.requirementsSection].filter(Boolean).join(" ")), workplace: x.workplace || "", language: x.language || "" });
+    }
+    token = j.nextPageToken; if (!token) break;
+  }
+  return { items: out, log: { ...log, kept: out.length } };
+}
+
 export async function himalayas(query, { pages = 3 } = {}) {
   const out = []; const log = { pages: 0 };
   for (let p = 0; p < pages; p++) {

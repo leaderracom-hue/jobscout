@@ -590,7 +590,7 @@ def archived(s, j):
 
 SOURCES = {"linkedin": "LinkedIn", "alljobs": "AllJobs", "jobmaster": "JobMaster", "drushim": "דרושים", "careers": "דפי קריירה",
            # 21 Nov (Assaf): the only extra remote / EEA source kept in the stack is Himalayas (free); career pages already cover Europe
-           "himalayas": "Himalayas"}
+           "himalayas": "Himalayas", "workable": "Workable"}  # 20 Dec: Workable = Israeli postings (free API) + EEA remote
 EEA_SOURCES = {"himalayas"}
 IL_SOURCES = {"alljobs", "jobmaster", "drushim"}
 EMP_ARG = {"Full-Time": "full", "Part-Time": "part", "Contract": "contract", "Freelance": "freelance"}
@@ -608,7 +608,7 @@ def prefs_of(s):
     p = {**DEFAULT_PREFS, **(settings_of(s).get("search_prefs") or {})}
     old_all = {"linkedin", "alljobs", "jobmaster", "drushim", "careers"}
     if set(p["sources"]) >= old_all:  # saved before the free remote boards existed: "all" still means all
-        p["sources"] = list(dict.fromkeys(list(p["sources"]) + sorted(EEA_SOURCES)))
+        p["sources"] = list(dict.fromkeys(list(p["sources"]) + sorted(EEA_SOURCES) + ["workable"]))
     return p
 
 
