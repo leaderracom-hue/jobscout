@@ -1438,5 +1438,158 @@
     "Assaf-AI-Builder-Research-Data-HE.pdf"
    ]
   }
+ },
+ "fde": {
+  "en": "forward deployed engineer",
+  "he": "Forward deployed",
+  "include": [
+   "forward deployed",
+   "solutions engineer",
+   "implementation",
+   "customer engineer",
+   "deployment",
+   "fde",
+   "forward deployed engineer"
+  ],
+  "allowDev": true,
+  "cv": {
+   "en": [
+    "Assaf-AI-Builder-PM.pdf",
+    "Assaf-AI-Builder-Research-Data-EN.pdf"
+   ],
+   "he": [
+    "Assaf-AI-Builder-PM-HE.pdf",
+    "Assaf-AI-Builder-Research-Data-HE.pdf"
+   ]
+  }
+ },
+ "ppc": {
+  "en": "PPC",
+  "he": "מנהל קמפיינים ממומנים",
+  "allowDev": false,
+  "include": [
+   "ppc",
+   "paid media",
+   "paid search",
+   "paid social",
+   "performance marketing",
+   "google ads",
+   "facebook ads",
+   "meta ads",
+   "sem",
+   "campaign manager",
+   "media buyer",
+   "מנהל קמפיינים",
+   "קמפיינים ממומנים",
+   "פרפורמנס",
+   "ביצועים",
+   "גוגל אדס"
+  ],
+  "drushimQueries": [
+   "מנהל קמפיינים ממומנים",
+   "PPC",
+   "פרפורמנס"
+  ],
+  "cv": {
+   "en": [
+    "Assaf-Business-Systems-Automation.pdf",
+    "Assaf-AI-Builder-PM.pdf",
+    "Assaf-Marketing-Automation.pdf"
+   ],
+   "he": [
+    "Assaf-Business-Systems-Automation-HE.pdf",
+    "Assaf-AI-Builder-PM-HE.pdf",
+    "Assaf-Marketing-Automation-HE.pdf"
+   ]
+  }
+ },
+ "account manager": {
+  "en": "account manager",
+  "he": "מנהל לקוחות",
+  "allowDev": false,
+  "include": [
+   "account manager",
+   "key account",
+   "customer success",
+   "client manager",
+   "מנהל לקוחות",
+   "מנהלת לקוחות",
+   "מנהל/ת לקוחות",
+   "מנהל חשבונות"
+  ],
+  "requireAlso": [
+   "saas",
+   "software",
+   "ai",
+   "automation",
+   "crm",
+   "digital",
+   "marketing",
+   "tech",
+   "data",
+   "platform",
+   "אוטומצי",
+   "תוכנה",
+   "דיגיטל",
+   "שיווק",
+   "טכנולוג",
+   "פלטפורמ"
+  ],
+  "drushimQueries": [
+   "מנהל לקוחות",
+   "מנהל חשבונות"
+  ]
+ },
+ "פרילנסר": {
+  "en": "freelance",
+  "he": "פרילנסר",
+  "include": [
+   "freelance",
+   "freelancer",
+   "contract",
+   "contractor",
+   "פרילנס",
+   "פרילנסר",
+   "פרויקטלי",
+   "משרה חלקית",
+   "part-time",
+   "part time",
+   "fractional",
+   "consultant",
+   "יועץ",
+   "יועצת"
+  ],
+  "requireAlso": [
+   "product",
+   "ai",
+   "automation",
+   "marketing",
+   "crm",
+   "gtm",
+   "growth",
+   "n8n",
+   "hubspot",
+   "salesforce",
+   "data",
+   "project",
+   "מוצר",
+   "אוטומצי",
+   "שיווק",
+   "דיגיטל",
+   "בינה מלאכותית",
+   "פרויקט",
+   "מערכות"
+  ],
+  "noExclude": true,
+  "cv": {
+   "en": [],
+   "he": []
+  },
+  "drushimQueries": [
+   "פרויקטלי",
+   "משרה חלקית",
+   "freelance",
+   "עצמאי"
+  ]
  }
 }

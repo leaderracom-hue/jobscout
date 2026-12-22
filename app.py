@@ -40,6 +40,8 @@ KEYWORDS = ["product ai", "marketing automation", "product marketing", "gtm prod
             "gtm automation", "hubspot", "campaign manager", "media buyer", "sales ai solution",
             "ai sales", "ai solutions sales", "מנהל מכירות פתרונות ai", "account executive ai", "business development ai", "solutions consultant ai",
             "workflow ai", "customer success manager",
+            # Assaf 22 Dec: 6 more (product manager, automation and freelancer already exist in the dictionary)
+            "ppc", "fde", "account manager", "product manager", "freelancer", "פרילנסר",
             "נציג שירות מהבית", "עבודה מהבית", "remote customer support", "נציג שימור",
             "ai trainer", "n8n freelance", "crm setup freelance",
             # Assaf 24 Nov: 2 more
@@ -831,14 +833,14 @@ def start_batch(kws, hours, prefs=None):
 
 # ---------------- screen (Assaf 19 Nov: app layout — sidebar navigation, inbox / search / history / archive / stats) ----------------
 GROUPS = {
-    "מוצר": ["מנהל מוצר", "product ai", "ai product owner", "technical product manager", "data product manager", "product operations", "product marketing"],
+    "מוצר": ["מנהל מוצר", "product manager", "product ai", "ai product owner", "technical product manager", "data product manager", "product operations", "product marketing"],
     "אוטומציה ושיווק": ["מנהל מוצר אוטומציות", "marketing automation", "אוטומציות שיווק", "מנהל פרויקט אוטומציות", "automation", "lifecycle marketing", "מנהל מערכות שיווק"],
-    "AI": ["ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions", "forward deployed specialist", "forward deployed engineer"],
+    "AI": ["fde", "ai builder", "ai automation", "workflow ai", "מיישם פתרונות ai", "ai implementation", "ai solutions", "forward deployed specialist", "forward deployed engineer"],
     "CRM": ["crm product", "crm integration", "crm automation", "hubspot"],
-    "פרסום וקמפיינים": ["campaign manager", "media buyer"],
-    "הצלחת לקוח": ["customer success manager"],
+    "פרסום וקמפיינים": ["ppc", "campaign manager", "media buyer"],
+    "הצלחת לקוח": ["customer success manager", "account manager"],
     "עבודה זמנית מהבית": ["נציג שירות מהבית", "עבודה מהבית", "remote customer support", "נציג שימור"],
-    "הכנסה מהירה (פרילנס / AI)": ["ai trainer", "n8n freelance", "crm setup freelance"],
+    "הכנסה מהירה (פרילנס / AI)": ["freelancer", "פרילנסר", "ai trainer", "n8n freelance", "crm setup freelance"],
     "מכירות ו-Pre-sales": ["sales ai solution", "ai sales", "ai solutions sales", "מנהל מכירות פתרונות ai", "account executive ai", "business development ai", "solutions consultant ai"],
     "GTM ועוד": ["gtm product", "gtm ai", "gtm engineer", "gtm automation", "טרנספורמציה דיגיטלית", "מנהל חדשנות"],
 }
@@ -1236,6 +1238,8 @@ def card(j, new=False):
                 st.rerun()
             if ck and st.button("הסר וחסום", key=f"xb-{k}", icon=":material/block:", type="tertiary", help="מסיר את המשרה ומסתיר כל משרה עתידית מהחברה"):
                 _card_menu_pick(k, j, "removed_block")
+            if ck and st.button("שלחתי וחסום", key=f"sb-{k}", icon=":material/block:", type="tertiary", help="מסמן כנשלח ומסתיר כל משרה עתידית מהחברה"):
+                _card_menu_pick(k, j, "sent_block")
             for kind_, lbl_, ic_ in (("tailor", "התאם קו״ח", ":material/description:"), ("cover", "מכתב מקדים", ":material/mail:"),
                                      ("note", "הערה אישית", ":material/chat:")):  # Assaf 29 Nov: on the card, opened in place
                 if st.button(lbl_, key=f"{kind_}-{k}", icon=ic_):
